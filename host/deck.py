@@ -1,48 +1,76 @@
-"""Local macOS companion for the Disco Desk USB touch display."""
+"""Local macOS companion for the Disco Desk touch display (protocol 3).
+
+The board is the clock and the touch surface. This service feeds it tiles, hands taps to the
+Disco Desk agent (which owns the macOS permissions and verifies the switch) and reports back.
+"""
 
 import argparse
-from contextlib import contextmanager
-import ctypes
-from functools import lru_cache
 import datetime as dt
 import json
 import os
-from pathlib import Path
+import queue
 import re
+import socket
 import sqlite3
-import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import uuid
+import zlib
+from contextlib import contextmanager, suppress
+from functools import lru_cache
+from pathlib import Path
 
-from pyocd.core.exceptions import Error as ProbeError
-from probe_link import ProbeLink
 import serial
+from pyocd.core.exceptions import Error as ProbeError
 from serial.tools import list_ports
+
+from probe_link import ProbeLink
 
 HOME = Path.home()
 CONFIG = HOME / "Library/Application Support/DiscoDesk"
+AGENT_SOCK = CONFIG / "agent.sock"
+HOST_SOCK = CONFIG / "host.sock"
 CLAUDE_APP = "com.anthropic.claudefordesktop"
-MUSE_APP = "com.meta.endo"
 CODEX_APP = "com.openai.codex"
-PRIORITY = {"WAIT": 3, "WORK": 2, "DONE": 1, "IDLE": 0}
-TERM_SCRIPT = """
-on run argv
-    tell application "Terminal"
-        repeat with w in windows
-            repeat with t in tabs of w
-                if tty of t is (item 1 of argv) then
-                    set selected tab of w to t
-                    set index of w to 1
-                    activate
-                    return
-                end if
-            end repeat
-        end repeat
-    end tell
-end run
-"""
+MUSE_APP = "com.meta.endo"
+BAMBU_APP = "com.bambulab.bambu-studio"
+PRIORITY = {"WAIT": 3, "WORK": 2, "DONE": 1, "IDLE": 0, "ENDED": -1}
+ICON = {
+    "terminal": 0,
+    "desktop": 1,
+    "codex": 2,
+    "app": 3,
+    "shortcut": 4,
+    "url": 5,
+    "empty": 6,
+}
+DEFAULT_TILES = [
+    {"kind": "recent", "source": "claude"},
+    {"kind": "recent", "source": "codex"},
+    {"kind": "app", "bundle": BAMBU_APP, "label": "Bambu Studio"},
+    {"kind": "app", "bundle": MUSE_APP, "label": "Muse"},
+]
+WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+MONTHS = [
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+]
+
+
+def log(message):
+    print(time.strftime("%H:%M:%S"), message, file=sys.stderr, flush=True)
 
 
 @contextmanager
@@ -55,25 +83,60 @@ def db(path):
         conn.close()
 
 
-def ascii_field(value, limit):
-    value = unicodedata.normalize("NFKD", str(value)).encode("ascii", "ignore").decode()
-    return re.sub(r"[^ -~]|[|]", " ", value).strip()[:limit] or "-"
+def clean(value, limit):
+    """UTF-8 for the board: no separators, no emoji, cut on a character boundary."""
+    text = unicodedata.normalize("NFC", str(value or ""))
+    keep = "ÄÖÜäöüß·…–›"
+    text = "".join(
+        c
+        if c in keep or (" " <= c <= "~")
+        else unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode()
+        for c in text
+    )
+    text = re.sub(r"[|\n\r]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    data = text.encode()
+    if len(data) <= limit:
+        return text
+    cut = data[: limit - 3]
+    return cut.decode(errors="ignore").rstrip() + "…"
 
 
-def age(when):
-    seconds = max(0, int(time.time() - when))
-    if seconds < 3600:
-        return f"{seconds // 60} min"
-    return f"{seconds // 3600} h"
+def short_title(text, limit=48):
+    """First line, first sentence: Codex titles are often the whole first prompt."""
+    line = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
+    line = re.split(r"(?<=[.!?;:])\s", line)[0].rstrip(".;:")
+    if len(line) > limit:
+        line = line[:limit].rsplit(" ", 1)[0] + "…"
+    return line
 
 
-def card(name, state, detail, action):
-    return (name, state, ascii_field(detail, 25), action)
+def title_state(title, state):
+    """Session titles carry a status emoji by convention; it outranks an idle process."""
+    mark = (title or "").strip()[:1]
+    if state in {"IDLE", "DONE"} and mark == "\U0001f64b":  # raising hand: needs me
+        return "WAIT"
+    if state == "IDLE" and mark == "\u2705":
+        return "DONE"
+    return state
 
 
-@lru_cache(maxsize=24)
-def event_state(path, modified_ns):
-    """Only inspect the tail. Neither chat text nor tool output goes to the board."""
+def hue(key):
+    return zlib.crc32(str(key).encode()) % 8
+
+
+def write_json(path, data):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    temp.replace(path)
+
+
+# ---- sessions --------------------------------------------------------------
+
+
+@lru_cache(maxsize=48)
+def codex_state(path, modified_ns):
+    """Only the tail of the rollout, and only event types: no chat text leaves the Mac."""
     with open(path, "rb") as stream:
         end = stream.seek(0, os.SEEK_END)
         stream.seek(max(0, end - 180000))
@@ -97,7 +160,7 @@ def event_state(path, modified_ns):
                 "apply_patch_approval_request",
             }:
                 state = "WAIT"
-        if event.get("type") == "response_item":
+        elif event.get("type") == "response_item":
             if kind in {"function_call", "custom_tool_call"}:
                 state = (
                     "WAIT"
@@ -117,395 +180,847 @@ def event_state(path, modified_ns):
             ):
                 state = "DONE"
         if state:
-            return state, dt.datetime.fromisoformat(
-                event["timestamp"].replace("Z", "+00:00")
-            ).timestamp()
+            stamp = dt.datetime.fromisoformat(event["timestamp"]).timestamp()
+            return state, stamp
     return "IDLE", Path(path).stat().st_mtime
 
 
 def codex_sessions():
-    choices = []
-    with db(HOME / ".codex/state_5.sqlite") as conn:
-        rows = conn.execute("""SELECT id, rollout_path, coalesce(nullif(name,''),title)
+    out = []
+    path = HOME / ".codex/state_5.sqlite"
+    if not path.exists():
+        return out
+    with db(path) as conn:
+        rows = conn.execute("""SELECT id, rollout_path, coalesce(nullif(name,''),title), cwd, created_at
             FROM threads WHERE archived=0 AND originator='Codex Desktop' AND thread_source='user'
-            ORDER BY updated_at DESC LIMIT 8""")
-        for thread, path, title in rows:
-            try:
-                state, stamp = event_state(path, os.stat(path).st_mtime_ns)
-                uuid.UUID(thread)
-            except (OSError, ValueError):
-                continue
-            if state == "WORK" and time.time() - stamp > 3600:
-                state = "IDLE"
-            choices.append((PRIORITY[state], stamp, thread, state, title or "Chat"))
-    return sorted(choices, reverse=True)
+            ORDER BY updated_at DESC LIMIT 12""").fetchall()
+    for thread, rollout, title, cwd, created in rows:
+        try:
+            uuid.UUID(thread)
+            state, stamp = codex_state(rollout, os.stat(rollout).st_mtime_ns)
+        except (OSError, ValueError, TypeError):
+            continue
+        if state == "WORK" and time.time() - stamp > 3600:
+            state = "IDLE"
+        state = title_state(title, state)
+        out.append(
+            {
+                "id": "codex:" + thread,
+                "source": "codex",
+                "title": short_title(title) or "Codex-Chat",
+                "project": Path(cwd or "").name or "Codex",
+                "state": state,
+                "stamp": stamp,
+                "started": float(created or 0),
+                "icon": "codex",
+                "action": {
+                    "kind": "url",
+                    "target": "codex://threads/" + thread,
+                    "expect": CODEX_APP,
+                },
+            }
+        )
+    return out
 
 
-def codex():
-    choices = codex_sessions()
-    if not choices:
-        return card("Codex", "IDLE", "App oeffnen", ["app", CODEX_APP])
-    _, stamp, thread, state, title = choices[0]
-    return card(
-        "Codex", state, age(stamp) + " / " + title, ["url", "codex://threads/" + thread]
-    )
+SEEN = CONFIG / "sessions-seen.json"
 
 
-def claude_sessions():
-    choices = []
+def tty_of(pid):
+    with suppress(OSError):
+        out = os.popen(f"ps -o tty= -p {int(pid)}").read().strip()
+        if out and out not in {"??", "-"}:
+            return "/dev/" + out
+    return ""
+
+
+def claude_sessions(seen):
+    out, live = [], set()
     for path in (HOME / ".claude/sessions").glob("*.json"):
         try:
             d = json.loads(path.read_bytes())
             pid = int(d["pid"])
             os.kill(pid, 0)
-            stamp = d.get("statusUpdatedAt", d["updatedAt"]) / 1000
-            status = d.get("status", "")
-            state = {
-                "busy": "WORK",
-                "waiting": "WAIT",
-                "waiting_for_input": "WAIT",
-                "needs_input": "WAIT",
-                "requires_action": "WAIT",
-                "idle": "IDLE",
-            }.get(status, "IDLE")
-            choices.append(
-                (PRIORITY[state], stamp, pid, state, Path(d.get("cwd", "")).name)
-            )
         except (OSError, ValueError, KeyError, TypeError):
             continue
-    return sorted(choices, reverse=True)
-
-
-def claude():
-    choices = claude_sessions()
-    if not choices:
-        return card("Claude Code", "IDLE", "App oeffnen", ["app", CLAUDE_APP])
-    _, stamp, pid, state, title = max(choices)
-    return card("Claude Code", state, age(stamp) + " / " + title, ["claude", pid])
-
-
-def muse():
-    default = card("Muse", "IDLE", "App oeffnen", ["app", MUSE_APP])
-    # Metadata only. Notification bodies and unrelated apps are never read.
-    path = HOME / "Library/Group Containers/group.com.apple.usernoted/db2/db"
-    with db(path) as conn:
-        row = conn.execute(
-            """SELECT max(delivered_date) FROM record JOIN app USING(app_id)
-            WHERE identifier=?""",
-            (MUSE_APP,),
-        ).fetchone()
-    if row and row[0]:
-        stamp = row[0] + 978307200
-        if 0 <= time.time() - stamp < 86400:
-            return card("Muse", "WAIT", "Mitteilung / " + age(stamp), ["app", MUSE_APP])
-    return default
-
-
-def shortcut():
-    default = card(
-        "Bambu Studio",
-        "ACTION",
-        "Drucker anzeigen",
-        ["app", "com.bambulab.bambu-studio"],
-    )
-    try:
-        cfg = json.loads((CONFIG / "action.json").read_text())
-        target = cfg["shortcut"]
-        if isinstance(target, str) and target.strip():
-            return card(
-                cfg.get("label", "Kurzbefehl"),
-                "ACTION",
-                "Kurzbefehl starten",
-                ["shortcut", target],
+        if d.get("kind", "interactive") != "interactive":
+            continue
+        status = d.get("status", "")
+        state = {
+            "busy": "WORK",
+            "waiting": "WAIT",
+            "waiting_for_input": "WAIT",
+            "needs_input": "WAIT",
+            "requires_action": "WAIT",
+        }.get(status, "IDLE")
+        sid = d.get("sessionId", "")
+        cwd = d.get("cwd", "")
+        name = d.get("name") or Path(cwd).name or "Claude Code"
+        state = title_state(name, state)
+        stamp = d.get("statusUpdatedAt", d.get("updatedAt", 0)) / 1000
+        desktop = d.get("entrypoint") == "claude-desktop"
+        item = {
+            "id": "claude:" + sid,
+            "source": "claude",
+            "title": name,
+            "project": Path(cwd).name,
+            "state": state,
+            "stamp": stamp,
+            "started": d.get("startedAt", 0) / 1000,
+        }
+        if desktop:
+            host = d.get("hostSessionId", "")
+            item["icon"] = "desktop"
+            item["action"] = (
+                {"kind": "desktop", "target": host}
+                if host.startswith("local_")
+                else {"kind": "app", "target": CLAUDE_APP}
             )
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return default
-
-
-def snapshot():
-    cards = []
-    for reader, name, app in (
-        (codex, "Codex", CODEX_APP),
-        (claude, "Claude Code", CLAUDE_APP),
-        (muse, "Muse", MUSE_APP),
-    ):
-        try:
-            cards.append(reader())
-        except (sqlite3.Error, OSError, ValueError):
-            cards.append(card(name, "IDLE", "Status unbekannt", ["app", app]))
-    cards.append(shortcut())
-    return cards
-
-
-def activate(target):
-    kind, value = target
-    if kind == "claude":
-        info = subprocess.run(
-            ["/bin/ps", "-o", "tty=", "-p", str(value)], capture_output=True, text=True
+        else:
+            tty = tty_of(pid)
+            item["icon"] = "terminal"
+            item["action"] = {
+                "kind": "terminal",
+                "target": tty,
+                "cwd": cwd,
+                "session": sid,
+            }
+            seen[sid] = {
+                "title": name,
+                "cwd": cwd,
+                "started": item["started"],
+                "last": time.time(),
+            }
+        live.add(sid)
+        out.append(item)
+    # CLI sessions that ended recently stay visible so a tap can resume them where they were.
+    for sid, info in list(seen.items()):
+        if sid in live:
+            continue
+        if time.time() - info.get("last", 0) > 12 * 3600:
+            seen.pop(sid)
+            continue
+        out.append(
+            {
+                "id": "claude:" + sid,
+                "source": "claude",
+                "title": info["title"],
+                "project": Path(info["cwd"]).name,
+                "state": "ENDED",
+                "stamp": info["last"],
+                "started": info["started"],
+                "icon": "terminal",
+                "action": {"kind": "resume", "target": sid, "cwd": info["cwd"]},
+            }
         )
-        tty = info.stdout.strip()
-        if re.fullmatch(r"ttys[0-9]+", tty):
-            subprocess.Popen(["/usr/bin/osascript", "-e", TERM_SCRIPT, "/dev/" + tty])
-            return
-        kind, value = "app", CLAUDE_APP
-    commands = {
-        "url": ["/usr/bin/open"],
-        "app": ["/usr/bin/open", "-b"],
-        "shortcut": ["/usr/bin/shortcuts", "run"],
-    }
-    subprocess.Popen(
-        [*commands[kind], value], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
+    return out
+
+
+def distinguish(sessions):
+    """Titles that share a long prefix show only what differs; the prefix moves to the meta line."""
+    for s in sessions:
+        s["show"], s["meta"] = s["title"], s["project"]
+    for a in sessions:
+        for b in sessions:
+            if a is b:
+                continue
+            n = len(os.path.commonprefix([a["title"], b["title"]]))
+            cut = a["title"].rfind(" ", 0, n + 1)
+            if n >= 8 and cut > 4 and len(a["title"]) - cut > 3:
+                a["show"] = a["title"][cut + 1 :]
+                a["meta"] = a["title"][:cut]
+    return sessions
+
+
+# ---- deck configuration ----------------------------------------------------
 
 
 def settings():
     try:
         data = json.loads((CONFIG / "deck.json").read_text())
-        if not isinstance(data, dict):
-            data = {}
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
-        data = {}
+        return {}
+
+
+def ensure_v3():
+    """Adds the v3 keys once; existing values stay exactly as the user set them."""
+    data = settings()
+    changed = False
+    if not isinstance(data.get("tiles"), list) or len(data["tiles"]) != 4:
+        tiles = [dict(t) for t in DEFAULT_TILES]
+        for i, action in enumerate((data.get("actions") or [])[:4]):
+            if isinstance(action, dict) and str(action.get("shortcut", "")).strip():
+                tiles[i] = {
+                    "kind": "shortcut",
+                    "name": action["shortcut"],
+                    "label": action.get("label") or action["shortcut"],
+                }
+        data["tiles"] = tiles
+        changed = True
+    for key, value in {"reduceMotion": False, "version": 3}.items():
+        if key not in data:
+            data[key] = value
+            changed = True
+    if not data.get("revision"):
+        data["revision"] = str(uuid.uuid4()).upper()
+        changed = True
+    if changed:
+        write_json(CONFIG / "deck.json", data)
     return data
 
 
-def write_status(page, bank, revision):
-    status = {"updated": time.time(), "page": page, "bank": bank, "revision": revision}
-    temp = CONFIG / "status.tmp"
-    temp.write_text(json.dumps(status))
-    temp.replace(CONFIG / "status.json")
+def muse_state():
+    path = HOME / "Library/Group Containers/group.com.apple.usernoted/db2/db"
+    with suppress(sqlite3.Error, OSError), db(path) as conn:
+        row = conn.execute(
+            "SELECT max(delivered_date) FROM record JOIN app USING(app_id) WHERE identifier=?",
+            (MUSE_APP,),
+        ).fetchone()
+        if row and row[0] and 0 <= time.time() - (row[0] + 978307200) < 86400:
+            return "WAIT"
+    return None
 
 
-def bank_cards(bank):
-    if bank == 0:
-        return snapshot()
-    if bank == 1:
-        try:
-            sessions = codex_sessions()[:4]
-        except (sqlite3.Error, OSError, ValueError):
-            sessions = []
-        cards = [
-            card(
-                title,
-                state,
-                "Codex / " + age(stamp),
-                ["url", "codex://threads/" + thread],
-            )
-            for _, stamp, thread, state, title in sessions
-        ]
-        return cards + [card("Freier Platz", "EMPTY", "Kein weiterer Chat", None)] * (
-            4 - len(cards)
-        )
-    if bank == 2:
-        sessions = claude_sessions()[:4]
-        cards = [
-            card(
-                title or "Claude Code", state, "Claude / " + age(stamp), ["claude", pid]
-            )
-            for _, stamp, pid, state, title in sessions
-        ]
-        return cards + [
-            card("Freier Platz", "EMPTY", "Keine weitere Sitzung", None)
-        ] * (4 - len(cards))
-    actions = [
-        ("Finder", "com.apple.finder"),
-        ("Terminal", "com.apple.Terminal"),
-        ("Kurzbefehle", "com.apple.shortcuts"),
-        ("Bambu Studio", "com.bambulab.bambu-studio"),
-    ]
-    cards = [
-        card(name, "ACTION", "App oeffnen", ["app", bundle]) for name, bundle in actions
-    ]
-    try:
-        custom = settings().get("actions")
-        if custom is None:
-            custom = json.loads((CONFIG / "actions.json").read_text())
-        if isinstance(custom, list):
-            for i, action in enumerate(custom[:4]):
-                if (
-                    isinstance(action, dict)
-                    and isinstance(action.get("shortcut"), str)
-                    and action["shortcut"].strip()
-                ):
-                    cards[i] = card(
-                        action.get("label") or action["shortcut"],
-                        "ACTION",
-                        "Kurzbefehl starten",
-                        ["shortcut", action["shortcut"]],
-                    )
-                elif isinstance(action, dict) and action.get("label"):
-                    cards[i] = card(
-                        action["label"], "ACTION", "App oeffnen", cards[i][3]
-                    )
-    except (OSError, ValueError):
-        pass
-    return cards
-
-
-class CpuSampler:
-    """CPU utilization from the interval between consecutive Mach tick samples."""
-
+class Model:
     def __init__(self):
-        self.lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
-        self.host = self.lib.mach_host_self()
-        self.previous = None
+        self.seen = {}
+        with suppress(OSError, ValueError):
+            self.seen = json.loads(SEEN.read_text())
+        self.sessions = []
+        self.apps = ""
 
-    def read(self):
-        ticks = (ctypes.c_uint32 * 4)()
-        count = ctypes.c_uint32(4)
-        if self.lib.host_statistics(self.host, 3, ticks, ctypes.byref(count)) != 0:
-            return -1
-        current = list(ticks)
-        prev, self.previous = self.previous, current
-        if prev is None:
-            return -1
-        delta = [(a - b) & 0xFFFFFFFF for a, b in zip(current, prev)]
-        total = sum(delta)
-        return round(100 * (total - delta[2]) / total) if total else -1
+    def refresh(self):
+        items = []
+        with suppress(sqlite3.Error, OSError, ValueError):
+            items += codex_sessions()
+        items += claude_sessions(self.seen)
+        with suppress(OSError):
+            write_json(SEEN, self.seen)
+        # positions stay put: newest start first, never re-sorted by state
+        items.sort(key=lambda s: -s["started"])
+        self.sessions = distinguish(items[:32])
+        self.apps = os.popen("lsappinfo list 2>/dev/null").read()
+
+    def pages(self):
+        return max(1, (len(self.sessions) + 3) // 4)
+
+    def session_tile(self, s):
+        return {
+            "title": s["show"],
+            "meta": s["meta"],
+            "state": s["state"],
+            "hue": hue(s["id"]),
+            "icon": s["icon"],
+            "action": s["action"],
+            "id": s["id"],
+        }
+
+    def recent(self, source):
+        pool = [
+            s for s in self.sessions if s["source"] == source and s["state"] != "ENDED"
+        ]
+        if not pool:
+            app = CLAUDE_APP if source == "claude" else CODEX_APP
+            label = "Claude" if source == "claude" else "Codex"
+            return {
+                "title": label,
+                "meta": "keine offene Sitzung",
+                "state": "IDLE",
+                "hue": 255,
+                "icon": "app",
+                "action": {"kind": "app", "target": app},
+                "id": "app:" + app,
+            }
+        best = max(pool, key=lambda s: (PRIORITY[s["state"]], s["stamp"]))
+        tile = self.session_tile(best)
+        tile["title"], tile["meta"] = best["title"], best["project"]
+        return tile
+
+    def tile(self, spec):
+        kind = spec.get("kind")
+        if kind == "recent":
+            return self.recent(spec.get("source", "claude"))
+        if kind == "session":
+            for s in self.sessions:
+                if s["id"] == spec.get("id"):
+                    tile = self.session_tile(s)
+                    tile["title"], tile["meta"] = (
+                        spec.get("label") or s["title"],
+                        s["project"],
+                    )
+                    return tile
+            return {
+                "title": spec.get("label") or "Sitzung",
+                "meta": "nicht gefunden",
+                "state": "ENDED",
+                "hue": 255,
+                "icon": "terminal",
+                "action": None,
+                "id": spec.get("id", ""),
+            }
+        if kind == "app":
+            bundle = spec.get("bundle", "")
+            on = f'bundleID="{bundle}"' in self.apps
+            state = "APP" if on else "OFF"
+            meta = "läuft" if on else "startet beim Tippen"
+            if bundle == MUSE_APP and muse_state():
+                state, meta = "WAIT", "neue Mitteilung"
+            action = {"kind": "app", "target": bundle}
+            if spec.get("project"):
+                action["project"] = spec["project"]
+            return {
+                "title": spec.get("label") or bundle.split(".")[-1],
+                "meta": spec.get("meta") or meta,
+                "state": state,
+                "hue": 255,
+                "icon": "app",
+                "action": action,
+                "id": "app:" + bundle,
+            }
+        if kind == "shortcut":
+            return {
+                "title": spec.get("label") or spec.get("name", ""),
+                "meta": "Kurzbefehl",
+                "state": "IDLE",
+                "hue": 255,
+                "icon": "shortcut",
+                "action": {"kind": "shortcut", "target": spec.get("name", "")},
+                "id": "shortcut:" + spec.get("name", ""),
+            }
+        if kind == "url":
+            return {
+                "title": spec.get("label") or "Link",
+                "meta": spec.get("meta", ""),
+                "state": "IDLE",
+                "hue": 255,
+                "icon": "url",
+                "action": {"kind": "url", "target": spec.get("url", "")},
+                "id": "url:" + spec.get("url", ""),
+            }
+        return {
+            "title": "",
+            "meta": "",
+            "state": "EMPTY",
+            "hue": 255,
+            "icon": "empty",
+            "action": None,
+            "id": "",
+        }
+
+    def bank(self, bank, config):
+        if bank == 0:
+            return [
+                self.tile(spec) for spec in (config.get("tiles") or DEFAULT_TILES)[:4]
+            ]
+        chunk = self.sessions[(bank - 1) * 4 : bank * 4]
+        tiles = [self.session_tile(s) for s in chunk]
+        return tiles + [self.tile({})] * (4 - len(tiles))
 
 
-def run(port, once=False, probe=None):
-    transport = (
-        ProbeLink(probe)
-        if probe
-        else serial.Serial(port, 115200, timeout=0.12, write_timeout=1, exclusive=True)
-    )
-    with transport as link:
-        link.reset_input_buffer()
-        link.write(b"PING\n")
-        hello = b""
-        for _ in range(20):
-            hello = link.readline()
-            if hello.startswith((b"DECK 1 LCD=", b"DECK 2 LCD=")):
-                break
+# ---- agent -----------------------------------------------------------------
+
+
+def ask_agent(request, timeout=30):
+    started = time.monotonic()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(str(AGENT_SOCK))
+            s.sendall(json.dumps(request).encode() + b"\n")
+            data = b""
+            while not data.endswith(b"\n"):
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                data += chunk
+        result = json.loads(data)
+    except (OSError, ValueError) as error:
+        log(f"agent: {error}")
+        result = {
+            "ok": False,
+            "code": "agent",
+            "title": "Disco Desk fehlt",
+            "detail": "Disco Desk am Mac starten",
+            "ms": 0,
+        }
+    result["total"] = int((time.monotonic() - started) * 1000)
+    return result
+
+
+# ---- board link ------------------------------------------------------------
+
+
+def open_link():
+    ports = [
+        p for p in list_ports.comports() if p.vid == 0x0483 and "usbmodem" in p.device
+    ]
+    for p in ports:
+        if p.serial_number:
+            with suppress(OSError, ProbeError, ValueError):
+                link = ProbeLink(p.serial_number).__enter__()
+                link.kind = "probe"
+                return link
+        with suppress(OSError, serial.SerialException):
+            link = serial.Serial(p.device, 115200, timeout=0.12)
+            link.kind = "uart"
+            return link
+    return None
+
+
+class Deck:
+    def __init__(self, once=False):
+        self.once = once
+        self.model = Model()
+        self.config = ensure_v3()
+        self.config_mtime = 0
+        self.link = None
+        self.bank = 0
+        self.tokens = {}  # (bank, slot) -> (tile id, token)
+        self.targets = {}  # token -> action
+        self.sent = {}
+        self.next_token = int(time.time()) % 100000 * 10
+        self.results = queue.Queue()
+        self.commands = queue.Queue()
+        self.busy = threading.Lock()
+        self.state = self.load_state()
+        self.board = ""
+        self.reply = ""
+        self.synced = ""
+        self.last_switch = self.state.get("lastSwitch")
+
+    # persisted host state: focus with absolute end time, last switch
+    def load_state(self):
+        with suppress(OSError, ValueError):
+            return json.loads((CONFIG / "host-state.json").read_text())
+        return {}
+
+    def save_state(self):
+        write_json(CONFIG / "host-state.json", self.state)
+
+    def send(self, line):
+        data = line.encode()
+        if len(data) >= 120:
+            raise ValueError(f"line too long: {line[:40]}")
+        if self.link.kind == "probe":
+            self.link.write(data + b"\n")
         else:
-            raise OSError("Disco Desk antwortet nicht")
-        v2 = hello.startswith(b"DECK 2")
-        match = re.search(rb"BANK=([0-3])", hello)
-        bank = int(match[1]) if match else 0
-        page = 0
-        applied = ""
-        last_command = ""
-        cpu = CpuSampler()
-        targets = {}
-        previous = []
-        next_update = 0
-        last_tap = 0
-        seq = 0
-        acked = set()
-        last_seen = time.monotonic()
-        while True:
-            if time.monotonic() - last_seen > 15:
-                raise OSError("Deck-Verbindung abgelaufen")
-            if time.monotonic() >= next_update:
-                current = bank_cards(bank)
-                for i, (name, state, detail, action) in enumerate(current):
-                    if v2:
-                        seq = (seq + 1) & 0xFFFFFFFF
-                        targets[(i, seq)] = action
-                    payload = f"CARD|{i}|{state}|{ascii_field(name, 21 if v2 else 14)}|{detail}"
-                    if v2:
-                        payload += f"|{bank}|{seq}"
-                    link.write((payload + "\n").encode())
-                if v2:
-                    cfg = settings()
-                    rev = cfg.get("revision", "default")
-                    if not isinstance(rev, str) or not re.fullmatch(
-                        r"[a-zA-Z0-9-]{1,36}", rev
-                    ):
-                        rev = "default"
-                    minutes = cfg.get("focusMinutes", 25)
-                    seconds = cfg.get("saverSeconds", 120)
-                    if minutes not in (15, 25, 45, 50):
-                        minutes = 25
-                    if seconds not in (0, 30, 60, 120, 300):
-                        seconds = 120
-                    scene = cfg.get("scene", 0)
-                    if scene not in (0, 1, 2):
-                        scene = 0
-                    link.write(f"CONFIG|{minutes}|{seconds}|{rev}|{scene}\n".encode())
-                    try:
-                        cmd = json.loads((CONFIG / "display-request.json").read_text())
-                        if (
-                            isinstance(cmd, dict)
-                            and cmd.get("page") in (0, 1, 2, 3)
-                            and cmd["id"] != last_command
-                            and 0 <= time.time() - cmd["time"] < 8
-                        ):
-                            link.write(f"SHOW|{cmd['page']}\n".encode())
-                            last_command = cmd["id"]
-                    except (OSError, KeyError, ValueError, TypeError):
-                        pass
-                    link.write(b"PING\n")
-                    link.write(f"SYS|{dt.datetime.now():%H:%M}|{cpu.read()}\n".encode())
-                    targets = dict(list(targets.items())[-24:])
-                previous = current
-                next_update = time.monotonic() + 3
-            message = link.readline().strip()
-            if message.startswith((b"ACK ", b"DECK 2 ", b"CONFIG ")):
-                last_seen = time.monotonic()
-            if v2 and message.startswith(b"CONFIG "):
-                applied = message.split()[1].decode()
-                continue
-            if v2 and message.startswith(b"DECK 2 "):
-                match = re.search(rb"PAGE=([0-3]).*BANK=([0-3])", message)
-                if match:
-                    page = int(match[1])
-                    write_status(page, int(match[2]), applied)
-                continue
-            if message.startswith(b"HELLO DISCO-"):
-                raise OSError("Deck neu gestartet")
-            if v2 and re.fullmatch(rb"BANK [0-3]", message):
-                bank = int(message[-1:])
-                targets.clear()
-                next_update = 0
-                continue
-            if re.fullmatch(rb"ACK [0-3]( [0-9]+)?", message):
-                acked.add(int(message.split()[1]))
-                if once and len(acked) == 4:
-                    print("4/4 Kacheln vom Board bestaetigt")
-                    return
-            elif re.fullmatch(rb"TAP [0-3]( [0-9]+)?", message):
-                fields = message.split()
-                i = int(fields[1])
-                target = (
-                    targets.get((i, int(fields[2])))
-                    if v2 and len(fields) == 3
-                    else previous[i][3]
-                    if not v2
-                    else None
+            self.link.write(data + b"\n")
+
+    def readline(self):
+        raw = self.link.readline()
+        return raw.decode(errors="replace").strip() if raw else ""
+
+    def token_for(self, bank, slot, tile):
+        key = (bank, slot)
+        current = self.tokens.get(key)
+        if not current or current[0] != tile["id"]:
+            self.next_token += 1
+            current = (tile["id"], self.next_token)
+            self.tokens[key] = current
+        if tile["action"]:
+            self.targets[current[1]] = tile["action"]
+        return current[1] if tile["action"] else 0
+
+    def push_tiles(self, force=False):
+        tiles = self.model.bank(self.bank, self.config)
+        self.current_tiles = tiles
+        for i, t in enumerate(tiles):
+            token = self.token_for(self.bank, i, t)
+            line = "|".join(
+                [
+                    "T",
+                    str(self.bank),
+                    str(i),
+                    str(token),
+                    t["state"],
+                    str(t["hue"]),
+                    str(ICON[t["icon"]]),
+                    clean(t["title"], 43),
+                    clean(t["meta"], 35),
+                ]
+            )
+            if force or self.sent.get((self.bank, i)) != line:
+                self.send(line)
+                self.sent[(self.bank, i)] = line
+
+    def push_status(self):
+        now = dt.datetime.now()
+        date = f"{WEEKDAYS[now.weekday()]}, {now.day}. {MONTHS[now.month - 1]}"
+        self.send(f"S|{now:%H:%M}|{date}|{self.model.pages()}")
+
+    def push_config(self):
+        c = self.config
+        self.send(
+            "|".join(
+                [
+                    "C",
+                    str(int(c.get("focusMinutes", 25))),
+                    str(int(c.get("saverSeconds", 120))),
+                    str(int(c.get("scene", 3))),
+                    "1" if c.get("reduceMotion") else "0",
+                    str(c.get("revision", ""))[:40],
+                ]
+            )
+        )
+
+    def restore_focus(self):
+        """After a board restart the host's record wins; while the board runs, the board does."""
+        f = self.state.get("focus")
+        if not f or f.get("state") not in (1, 2):
+            return
+        left = f["left"]
+        if f["state"] == 1:
+            left = int(f["endsAt"] - time.time())
+            if left <= 0:
+                f.update(state=3, left=0)
+                if not f.get("break"):
+                    f["blocks"] = f.get("blocks", 0) + 1
+                self.save_state()
+                self.send(
+                    f"F|3|{int(bool(f.get('break')))}|{f['total']}|0|{f['blocks']}|{f['minutes']}"
                 )
-                if target and time.monotonic() - last_tap > 0.35:
-                    activate(target)
-                    last_tap = time.monotonic()
+                return
+        self.send(
+            f"F|{f['state']}|{int(bool(f.get('break')))}|{f['total']}|{left}|{f.get('blocks', 0)}|"
+            f"{f['minutes']}"
+        )
+
+    def on_focus(self, parts):
+        st, brk, total, left, blocks, minutes = map(int, parts[1:7])
+        today = dt.date.today().isoformat()
+        f = {
+            "state": st,
+            "break": brk,
+            "total": total,
+            "left": left,
+            "blocks": blocks,
+            "minutes": minutes,
+            "endsAt": time.time() + left if st == 1 else None,
+            "day": today,
+            "at": time.time(),
+        }
+        self.state["focus"] = f
+        self.save_state()
+
+    def focus_command(self, action):
+        f = dict(
+            self.state.get("focus")
+            or {
+                "state": 0,
+                "break": 0,
+                "total": 0,
+                "left": 0,
+                "blocks": 0,
+                "minutes": int(self.config.get("focusMinutes", 25)),
+            }
+        )
+        if f["state"] == 1 and f.get("endsAt"):
+            f["left"] = max(0, int(f["endsAt"] - time.time()))
+        if action == "start":
+            f.update(
+                state=1, total=f["minutes"] * 60, left=f["minutes"] * 60, **{"break": 0}
+            )
+        elif action == "break":
+            f.update(state=1, total=300, left=300, **{"break": 1})
+        elif action == "pause" and f["state"] == 1:
+            f["state"] = 2
+        elif action == "resume" and f["state"] == 2:
+            f["state"] = 1
+        elif action == "finish" and f["state"] in (1, 2):
+            f.update(state=3, left=0)
+            if not f["break"]:
+                f["blocks"] += 1
+        elif action == "reset":
+            f.update(state=0, left=0, total=0, **{"break": 0})
+        self.send(
+            f"F|{f['state']}|{int(bool(f['break']))}|{f['total']}|{f['left']}|{f['blocks']}|{f['minutes']}"
+        )
+
+    def tap(self, token):
+        action = self.targets.get(token)
+        if not action:
+            self.results.put(
+                (
+                    token,
+                    {
+                        "ok": False,
+                        "title": "Veraltet",
+                        "detail": "Nochmal tippen",
+                        "total": 0,
+                    },
+                )
+            )
+            return
+
+        def work():
+            with self.busy:  # one switch at a time; a second tap waits its turn
+                request = {"kind": action["kind"], "target": action.get("target", "")}
+                for key in ("cwd", "project", "expect"):
+                    if action.get(key):
+                        request[key] = action[key]
+                if action["kind"] == "terminal" and not request["target"]:
+                    request = {
+                        "kind": "resume",
+                        "target": action.get("session", ""),
+                        "cwd": action.get("cwd", ""),
+                    }
+                result = ask_agent(request)
+                if (
+                    result.get("code") == "ended"
+                    and action["kind"] == "terminal"
+                    and action.get("session")
+                ):
+                    action.update(kind="resume", target=action["session"])
+                self.results.put((token, result))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish_tap(self, token, result):
+        ok = bool(result.get("ok"))
+        title = result.get("window") or result.get("title") or ""
+        title = re.sub(r"\s*\(via [^)]*\)$", "", title)
+        if ok:
+            short = clean(title, 30) or "vorn"
+            detail = ""
+        else:
+            short = clean(result.get("title", "Fehlgeschlagen"), 30)
+            detail = clean(result.get("detail", ""), 47)
+        self.send(f"R|{token}|{int(ok)}|{short}|{detail}")
+        ms = int(result.get("total", result.get("ms", 0)))
+        if ok:
+            self.send(f"L|{ms}")
+        self.last_switch = {
+            "ok": ok,
+            "title": title,
+            "code": result.get("code"),
+            "ms": ms,
+            "agentMs": result.get("ms"),
+            "front": result.get("front"),
+            "at": time.time(),
+            "detail": result.get("detail", ""),
+        }
+        self.state["lastSwitch"] = self.last_switch
+        self.save_state()
+        log(f"tap {token} -> {result.get('code')} {ms}ms {title}")
+
+    def write_status(self):
+        status = {
+            "updated": time.time(),
+            "online": bool(self.link),
+            "board": self.board,
+            "bank": self.bank,
+            "revision": self.config.get("revision"),
+            "synced": self.synced,
+            "focus": self.state.get("focus"),
+            "lastSwitch": self.last_switch,
+            "tiles": [
+                {k: t[k] for k in ("title", "meta", "state", "hue", "icon")}
+                for t in getattr(self, "current_tiles", [])
+            ],
+            "sessions": [
+                {k: s[k] for k in ("id", "title", "project", "state", "icon", "source")}
+                for s in self.model.sessions
+            ],
+        }
+        with suppress(OSError):
+            write_json(CONFIG / "status.json", status)
+
+    def handle(self, line):
+        parts = line.split("|")
+        kind = parts[0]
+        if kind == "TAP" and len(parts) >= 4:
+            self.tap(int(parts[2]))
+        elif kind == "BANK" and len(parts) >= 2:
+            self.bank = int(parts[1])
+            self.model.refresh()
+            self.push_tiles(force=True)
+        elif kind == "FOCUS" and len(parts) >= 7:
+            self.on_focus(parts)
+        elif line.startswith("CONFIG "):
+            self.synced = line.split(" ", 1)[1]
+        elif line.startswith("HELLO"):
+            log("board restarted")
+            self.sent.clear()
+            self.board = ""
+            self.greet()
+            return
+        elif line.startswith(("DECK ", "METRICS")):
+            self.board = line if line.startswith("DECK ") else self.board
+            self.reply = line
+
+    def greet(self):
+        self.reply = ""
+        self.send("PING")
+        end = time.monotonic() + 1.5
+        while not self.reply.startswith("DECK") and time.monotonic() < end:
+            line = self.readline()
+            if line:
+                self.handle(line)
+        self.push_config()
+        self.push_status()
+        self.bank = 0
+        self.push_tiles(force=True)
+        # restore only into a board that has no block of its own (it restarted)
+        if " F=0" in self.board:
+            self.restore_focus()
+
+    def control(self, cmd):
+        """Commands from the Mac app over host.sock; run on the link thread."""
+        op = cmd.get("cmd")
+        if op == "focus":
+            self.focus_command(cmd.get("action", ""))
+        elif op == "show":
+            self.send(f"G|{int(cmd.get('page', 0))}")
+        elif op == "sim":
+            self.send(
+                "SIM|"
+                + "|".join(str(int(cmd[k])) for k in ("x0", "y0", "x1", "y1", "ms"))
+            )
+        elif op == "send" and cmd.get("line", "").split("|")[0] in {"PING", "METRICS"}:
+            self.reply = ""
+            self.send(cmd["line"])
+            end = time.monotonic() + 1
+            while not self.reply and time.monotonic() < end:
+                line = self.readline()
+                if line:
+                    self.handle(line)
+            return {"ok": bool(self.reply), "reply": self.reply}
+        elif op == "frame" and self.link.kind == "probe":
+            return {"ok": True, "frame": self.frame_hex()}
+        elif op == "test":
+            return ask_agent(cmd.get("request", {}))
+        return {"ok": True}
+
+    def frame_hex(self):
+        addr = int(
+            re.search(r"FB=([0-9a-f]+)", self.board or "FB=c0000000").group(1), 16
+        )
+        self.send("PING")
+        end = time.monotonic() + 1
+        while time.monotonic() < end:
+            line = self.readline()
+            if line:
+                self.handle(line)
+                if line.startswith("DECK "):
+                    addr = int(re.search(r"FB=([0-9a-f]+)", line).group(1), 16)
+                    break
+        words = self.link.target.read_memory_block32(addr, 480 * 272)
+        return b"".join((w & 0xFFFFFF).to_bytes(3, "big") for w in words).hex()
+
+    def serve_control(self):
+        with suppress(OSError):
+            HOST_SOCK.unlink()
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(HOST_SOCK))
+        os.chmod(HOST_SOCK, 0o600)
+        server.listen(4)
+        while True:
+            client, _ = server.accept()
+            with client:
+                client.settimeout(5)
+                data = b""
+                with suppress(OSError):
+                    while not data.endswith(b"\n"):
+                        chunk = client.recv(4096)
+                        if not chunk:
+                            break
+                        data += chunk
+                try:
+                    cmd = json.loads(data)
+                except ValueError:
+                    continue
+                if cmd.get("cmd") == "status":
+                    reply = {"ok": True}
+                else:
+                    box = queue.Queue()
+                    self.commands.put((cmd, box))
+                    try:
+                        reply = box.get(timeout=40)
+                    except queue.Empty:
+                        reply = {"ok": False, "error": "Board nicht verbunden"}
+                with suppress(OSError):
+                    client.sendall(json.dumps(reply).encode() + b"\n")
+
+    def session_loop(self):
+        self.greet()
+        last_refresh = last_status = 0
+        while True:
+            now = time.monotonic()
+            line = self.readline()
+            if line:
+                self.handle(line)
+            while not self.results.empty():
+                self.finish_tap(*self.results.get())
+            while not self.commands.empty():
+                cmd, box = self.commands.get()
+                try:
+                    box.put(self.control(cmd))
+                except (ValueError, KeyError, TypeError) as error:
+                    box.put({"ok": False, "error": str(error)})
+            if now - last_status > 2:
+                last_status = now
+                self.push_status()
+            if now - last_refresh > 3:
+                last_refresh = now
+                mtime = (
+                    (CONFIG / "deck.json").stat().st_mtime
+                    if (CONFIG / "deck.json").exists()
+                    else 0
+                )
+                if mtime != self.config_mtime:
+                    self.config_mtime = mtime
+                    self.config = ensure_v3()
+                    self.push_config()
+                self.model.refresh()
+                self.push_tiles()
+                self.write_status()
+                if self.once:
+                    return
+
+    def run(self):
+        threading.Thread(target=self.serve_control, daemon=True).start()
+        last_error = None
+        while True:
+            self.link = open_link()
+            if self.link:
+                try:
+                    log(f"link {self.link.kind}")
+                    self.session_loop()
+                    if self.once:
+                        return
+                except (
+                    OSError,
+                    serial.SerialException,
+                    ProbeError,
+                    ValueError,
+                ) as error:
+                    message = f"{type(error).__name__}: {error}"
+                    if message != last_error:
+                        log(message)
+                        last_error = message
+                finally:
+                    with suppress(Exception):
+                        self.link.__exit__(
+                            None, None, None
+                        ) if self.link.kind == "probe" else self.link.close()
+                    self.link = None
+                    self.sent.clear()
+                    self.write_status()
+            # a pulled cable or a sleeping Mac: answer pending commands, try again soon
+            while not self.commands.empty():
+                self.commands.get()[1].put(
+                    {"ok": False, "error": "Board nicht verbunden"}
+                )
+            time.sleep(2)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
-    last_error = None
-    while True:
-        ports = [
-            p
-            for p in list_ports.comports()
-            if p.vid == 0x0483 and "usbmodem" in p.device
-        ]
-        for p in ports:
-            for probe in [p.serial_number, None] if p.serial_number else [None]:
-                try:
-                    run(p.device, args.once, probe)
-                    if args.once:
-                        return
-                except (OSError, serial.SerialException, ProbeError) as error:
-                    message = f"{type(error).__name__}: {error}"
-                    if probe and last_error != message:
-                        print(message, file=sys.stderr, flush=True)
-                        last_error = message
-                    continue
-        if args.once:
-            raise SystemExit("Kein erreichbarer ST-LINK-Port")
-        time.sleep(2)
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    Deck(args.once).run()
 
 
 if __name__ == "__main__":
