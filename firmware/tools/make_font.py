@@ -15,6 +15,8 @@ DIGITS = "0123456789: "
 FACES = [  # (size, file, glyph set, name)
     (12, "Inter-Medium.otf", TEXT, "12"),
     (16, "Inter-Medium.otf", TEXT, "16"),
+    (18, "Inter-Medium.otf", TEXT, "18"),
+    (20, "Inter-Medium.otf", TEXT, "20"),
     (24, "Inter-Medium.otf", TEXT, "24"),
     (40, "InterDisplay-Medium.otf", TEXT, "40"),
     (88, "InterDisplay-Light.otf", DIGITS, "88"),

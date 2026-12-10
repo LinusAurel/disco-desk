@@ -5,10 +5,11 @@ typedef struct {
     const unsigned char *adv, *mask;
     int size;
 } Face;
-static const Face faces[] = {{off12, adv12, mask12, 12}, {off16, adv16, mask16, 16}, {off24, adv24, mask24, 24},
-                             {off40, adv40, mask40, 40}, {off88, adv88, mask88, 88}};
+static const Face faces[] = {{off12, adv12, mask12, 12}, {off16, adv16, mask16, 16}, {off18, adv18, mask18, 18},
+                             {off20, adv20, mask20, 20}, {off24, adv24, mask24, 24}, {off40, adv40, mask40, 40},
+                             {off88, adv88, mask88, 88}};
 static const Face *face(int h) {
-    return &faces[h == 88 ? 4 : h == 40 ? 3 : h == 24 ? 2 : h == 16 ? 1 : 0];
+    return &faces[h == 88 ? 6 : h == 40 ? 5 : h == 24 ? 4 : h == 20 ? 3 : h == 18 ? 2 : h == 16 ? 1 : 0];
 }
 /* UTF-8 to glyph index. Extras follow ASCII in the order of EXTRAS in tools/make_font.py. */
 static unsigned next_glyph(const char **s) {

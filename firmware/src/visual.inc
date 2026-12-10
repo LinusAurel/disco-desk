@@ -32,6 +32,7 @@
 #define TILE_W 224
 #define TILE_H 84
 #define TILE_Y0 42
+#define FOCUS_SPLIT 300 /* pause | finish while a block runs */
 
 static const unsigned hues[DECK_HUES] = {0x6FB7FFu, 0x5ED6B0u, 0xC9A0FFu, 0xFF9E7Au,
                                          0xE8D36Au, 0x7FDCEBu, 0xF28DB2u, 0xA8C97Au};
@@ -156,35 +157,20 @@ static void ui_header(const char *left, unsigned left_col) {
         left = D.toast;
         left_col = C_CORAL;
     }
-    int room = ui_focus_active() && D.page != PAGE_FOCUS ? 250 : 360;
-    if (!D.online)
-        room -= 60;
-    fit(M + 2, 10, left, 16, left_col, room);
-    int x = W - M - 2 - tab_width(D.clock, 16);
-    txt_tab(x, 10, D.clock, 16, D.online ? C_TEXT : C_DIM);
+    int room = D.online ? 380 : 300;
+    fit(M + 2, 9, left, 18, left_col, room);
+    int x = W - M - 2 - tab_width(D.clock, 18);
+    txt_tab(x, 9, D.clock, 18, D.online ? C_TEXT : C_DIM);
     /* link indicator: jade dot online, hollow coral ring offline */
     if (D.online) {
-        rounded(x - 14, 16, 6, 6, 3, C_JADE);
+        rounded(x - 14, 16, 7, 7, 3, C_JADE);
         x -= 14;
     } else {
-        int w = tw("offline", 16);
-        txt(x - 10 - w, 10, "offline", 16, C_CORAL);
+        int w = tw("offline", 18);
+        txt(x - 10 - w, 9, "offline", 18, C_CORAL);
         rounded(x - 24 - w, 15, 8, 8, 4, C_CORAL);
         rounded(x - 22 - w, 17, 4, 4, 2, C_INK);
         x -= 24 + w;
-    }
-    /* running focus block stays visible on every page */
-    if (ui_focus_active() && D.page != PAGE_FOCUS) {
-        char t[8];
-        ui_mmss(t, sizeof t, D.f_left);
-        int w = tab_width(t, 16) + 30;
-        unsigned c = D.f_state == F_RUNNING ? C_AMBER : C_DIM;
-        panel(x - 12 - w, 6, w, 24, R_PILL, C_PANEL, D.f_state == F_RUNNING ? C_AMBER_D : C_LINE);
-        if (D.f_state == F_RUNNING)
-            rounded(x - 12 - w + 10, 15, 6, 6, 3, c);
-        else
-            icon_pause(x - 12 - w + 9, 13, 10, c);
-        txt_tab(x - 12 - w + 22, 10, t, 16, c);
     }
     ln(M, HEAD - 1, W - M - 1, HEAD - 1, C_LINE);
 }
@@ -198,31 +184,68 @@ static void ui_nav(void) {
         int x = i * 120;
         int on = active == i, down = D.pressed == 10 + i;
         if (on || down)
-            panel(x + 8, NAV_Y + 6, 104, 36, R_PILL, down ? C_RAISE2 : C_RAISE, on ? C_LINE2 : C_LINE);
+            panel(x + 6, NAV_Y + 4, 108, 42, R_PILL, down ? C_PRESS : C_RAISE, on ? C_LINE2 : C_LINE);
         if (on)
-            box(x + 44, NAV_Y + 38, 32, 2, C_AMBER);
+            box(x + 44, NAV_Y + 41, 32, 2, C_AMBER);
         unsigned c = on ? C_TEXT : C_DIM;
         if (i == PAGE_FOCUS && ui_focus_active()) {
             char t[8];
             ui_mmss(t, sizeof t, D.f_left);
             unsigned fc = D.f_state == F_RUNNING ? C_AMBER : C_SOFT;
-            int w = tab_width(t, 16) + (D.f_state == F_PAUSED ? 18 : 0);
+            int w = tab_width(t, 18) + 18;
             int tx = x + (120 - w) / 2;
-            if (D.f_state == F_PAUSED) {
+            if (D.f_state == F_PAUSED)
                 icon_pause(tx, NAV_Y + 17, 12, fc);
-                tx += 18;
-            }
-            txt_tab(tx, NAV_Y + 14, t, 16, fc);
+            else
+                rounded(tx + 1, NAV_Y + 19, 8, 8, 4, fc);
+            txt_tab(tx + 18, NAV_Y + 13, t, 18, fc);
         } else if (i == PAGE_FOCUS && D.f_state == F_DONE) {
-            ui_center(x, 120, NAV_Y + 14, "Geschafft", 16, C_JADE);
+            ui_center(x, 120, NAV_Y + 13, "Geschafft", 18, C_JADE);
         } else {
-            ui_center(x, 120, NAV_Y + 14, names[i], 16, c);
+            ui_center(x, 120, NAV_Y + 13, names[i], 18, c);
         }
     }
 }
 
 
 /* ---- tiles ------------------------------------------------------------- */
+/* A title gets one line at 24 px when it fits, otherwise two at 20 px, broken after a space
+   or hyphen so the distinguishing end of similar titles stays visible. Returns the lines used. */
+static int ui_title(int x, int y, const char *s, unsigned c, int width) {
+    if (tw(s, 24) <= width) {
+        txt(x, y, s, 24, c);
+        return 1;
+    }
+    const Face *f = face(20);
+    int hy = tw("-", 20);
+    const char *p = s, *brk = 0, *hard = s;
+    int w = 0;
+    while (*p) {
+        const char *start = p;
+        unsigned g = next_glyph(&p);
+        w += f->adv[g];
+        if (w > width)
+            break;
+        if (w + hy <= width)
+            hard = p; /* a mid-word break leaves room for its hyphen */
+        if (*start == ' ' || *start == '-')
+            brk = p;
+    }
+    int soft = brk && brk - s > 3;
+    const char *cut = soft ? brk : hard;
+    char first[64];
+    int n = (int)(cut - s) < 62 ? (int)(cut - s) : 62;
+    memcpy(first, s, (size_t)n);
+    while (n > 0 && first[n - 1] == ' ')
+        n--;
+    if (!soft)
+        first[n++] = '-';
+    first[n] = 0;
+    txt(x, y, first, 20, c);
+    fit(x, y + 24, cut, 20, c, width);
+    return 2;
+}
+
 static void tile_rect(int i, int *x, int *y) {
     *x = M + (i % 2) * (TILE_W + GAP);
     *y = TILE_Y0 + (i / 2) * (TILE_H + GAP);
@@ -260,7 +283,7 @@ static void ui_tile(int i) {
         return;
     }
     if (phase == FB_PENDING)
-        ring(x, y, TILE_W, TILE_H, R_TILE, C_AMBER, fill);
+        ring(x, y, TILE_W, TILE_H, R_TILE, C_SOFT, fill);
     else if (phase == FB_OK)
         ring(x, y, TILE_W, TILE_H, R_TILE, C_JADE, fill);
     else if (phase == FB_ERR || phase == FB_OFFLINE)
@@ -269,42 +292,43 @@ static void ui_tile(int i) {
         panel(x, y, TILE_W, TILE_H, R_TILE, fill, stroke);
 
     /* title: the one thing readable from the chair */
-    fit(x + 14, y + 10, t->title, 24, D.online ? C_TEXT : C_SOFT, TILE_W - 28);
+    int lines = ui_title(x + 14, y + (phase == FB_NONE ? 8 : 6), t->title, D.online ? C_TEXT : C_SOFT, TILE_W - 28);
 
     /* second line: identity on the left, state or feedback on the right */
-    int ly = y + 50;
+    int ly = lines == 1 ? y + 48 : y + 58;
     if (phase == FB_PENDING) {
-        txt(x + 14, ly, age > 4000 ? "startet noch …" : "öffne …", 16, C_AMBER);
+        txt(x + 14, ly, age > 4000 ? "startet noch …" : "öffne …", 18, C_SOFT);
         if (ui_motion()) {
-            int span = TILE_W - 40, p = (int)((D.ms - f->since) / 6 % (unsigned)(span + 40)) - 40;
-            for (int k = 0; k < 40; k++)
-                if (p + k >= 0 && p + k < span)
-                    blend(x + 20 + p + k, y + TILE_H - 5, C_AMBER, (unsigned)(k < 20 ? k * 12 : (40 - k) * 12));
+            int span = TILE_W - 40, p = (int)((D.ms - f->since) / 5 % (unsigned)(span + 60)) - 60;
+            for (int k = 0; k < 60; k++)
+                if (p + k >= 0 && p + k < span) {
+                    unsigned a = (unsigned)(k < 30 ? k * 8 : (60 - k) * 8);
+                    blend(x + 20 + p + k, y + TILE_H - 5, C_TEXT, a);
+                    blend(x + 20 + p + k, y + TILE_H - 4, C_TEXT, a);
+                }
         }
         return;
     }
     if (phase == FB_OK) {
-        icon_check(x + 13, ly + 1, C_JADE);
-        fit(x + 34, ly, f->title, 16, C_JADE, TILE_W - 48);
+        icon_check(x + 13, ly + 2, C_JADE);
+        fit(x + 34, ly, f->title, 18, C_JADE, TILE_W - 48);
         return;
     }
     if (phase == FB_ERR || phase == FB_OFFLINE) {
-        fit(x + 14, ly, f->title, 16, C_CORAL, TILE_W - 28);
+        fit(x + 14, ly, f->title, 18, C_CORAL, TILE_W - 28);
         return;
     }
     const char *word = D.online ? ui_state_word(t->state) : "";
     unsigned sc = ui_state_col(t->state);
-    int ww = word[0] ? tw(word, 16) : 0;
+    int ww = word[0] ? tw(word, 18) : 0;
     int mx = x + 14;
     if (t->hue < DECK_HUES) {
-        rounded(mx, ly + 4, 10, 10, 3, hues[t->hue]);
-        mx += 16;
+        rounded(mx, ly + 5, 10, 10, 3, hues[t->hue]);
+        mx += 18;
     }
-    icon_kind(mx, ly + 1, t->icon, C_DIM);
-    mx += 20;
-    fit(mx, ly, t->meta, 16, C_DIM, x + TILE_W - 14 - mx - (ww ? ww + 10 : 0));
+    fit(mx, ly, t->meta, 18, C_DIM, x + TILE_W - 14 - mx - (ww ? ww + 10 : 0));
     if (ww)
-        txt(x + TILE_W - 14 - ww, ly, word, 16, sc);
+        txt(x + TILE_W - 14 - ww, ly, word, 18, sc);
     if (ui_eq(t->state, "WORK") && D.online) {
         int span = TILE_W - 28 - 30;
         int p = ui_motion() ? (int)(D.ms / 40 % (unsigned)span) : span / 2;
@@ -335,18 +359,13 @@ static void ui_page_tiles(void) {
     if (D.page == PAGE_SESSIONS && D.session_pages > 1) {
         char s[40];
         ui_tiles_summary(s, sizeof s);
-        snprintf(head, sizeof head, "%d/%d  ·  %s", D.bank, D.session_pages, s);
+        snprintf(head, sizeof head, "Seite %d/%d · %s", D.bank, D.session_pages, s);
     } else {
         ui_tiles_summary(head, sizeof head);
     }
     ui_header(head, D.online ? C_SOFT : C_CORAL);
     for (int i = 0; i < 4; i++)
         ui_tile(i);
-    if (D.page == PAGE_SESSIONS && D.session_pages > 1) {
-        /* page dots on the right edge; swipe up or down to page */
-        for (int p = 0; p < D.session_pages; p++)
-            rounded(W - 7, 100 + p * 12, 4, 8, 2, p + 1 == D.bank ? C_AMBER : C_LINE2);
-    }
 }
 
 /* ---- focus ------------------------------------------------------------- */
@@ -372,11 +391,11 @@ static void ui_page_focus(void) {
     int running = D.f_state == F_RUNNING, paused = D.f_state == F_PAUSED, done = D.f_state == F_DONE;
     if (D.f_state == F_READY)
         left = D.f_minutes * 60;
-    ui_header(D.f_break ? "Pause" : "Fokusblock", C_SOFT);
+    ui_header(D.f_break ? "Kurze Pause" : "Fokusblock", C_SOFT);
 
     snprintf(line, sizeof line, "%s · %d min", D.f_break ? "Erholung" : "Fokus",
              D.f_state == F_READY ? D.f_minutes : total / 60);
-    txt(M + 2, 46, line, 16, C_DIM);
+    txt(M + 2, 42, line, 18, C_DIM);
 
     ui_mmss(t, sizeof t, done ? 0 : left);
     unsigned tc = done ? C_JADE : paused ? C_DIM : C_TEXT;
@@ -398,14 +417,14 @@ static void ui_page_focus(void) {
     }
     if (running && D.f_end_known) {
         snprintf(line, sizeof line, "endet %s", D.f_end);
-        txt(sx, 104, line, 16, C_DIM);
+        txt(sx, 104, line, 18, C_DIM);
     } else if (paused) {
-        txt(sx, 104, "Zeit steht", 16, C_DIM);
+        txt(sx, 104, "Zeit steht", 18, C_DIM);
     } else if (done) {
         snprintf(line, sizeof line, "%d %s heute", D.f_blocks, D.f_blocks == 1 ? "Block" : "Blöcke");
-        txt(sx, 104, line, 16, C_DIM);
+        txt(sx, 104, line, 18, C_DIM);
     } else if (!D.online) {
-        txt(sx, 104, "läuft auch ohne Mac", 16, C_DIM);
+        txt(sx, 104, "läuft auch ohne Mac", 18, C_DIM);
     }
 
     /* progress: a lit line, the head glows while running */
@@ -424,30 +443,38 @@ static void ui_page_focus(void) {
         rounded(hx - 3, py - 2, 8, 8, 4, 0xFFE2A8u);
     }
 
-    int by = 176, bh = 42, down0 = D.pressed == 20, down1 = D.pressed == 21;
+    int by = 172, bh = 46, down0 = D.pressed == 20, down1 = D.pressed == 21;
     int bx1 = M + TILE_W + GAP;
-    if (running)
-        ui_button(M, by, TILE_W, bh, 0, down0, "Pause", 2);
-    else if (paused)
-        ui_button(M, by, TILE_W, bh, 1, down0, "Weiter", 1);
+    if (running || paused) {
+        /* pause/resume is the wide, easy target; finishing sits apart, outlined, and needs a hold */
+        int pw = FOCUS_SPLIT - M - GAP / 2, fx = FOCUS_SPLIT + GAP / 2, fw = W - M - fx;
+        if (running)
+            ui_button(M, by, pw, bh, 0, down0, "Pause", 2);
+        else
+            ui_button(M, by, pw, bh, 1, down0, "Weiter", 1);
+        panel(fx, by, fw, bh, R_TILE, down1 ? C_RAISE : C_INK, down1 ? C_JADE : C_LINE2);
+        if (D.f_hold > 0)
+            rounded(fx + 1, by + 1, (fw - 2) * D.f_hold / 1000, bh - 2, R_TILE - 1, C_JADE_D);
+        if (down1) {
+            ui_center(fx, fw, by + 13, "weiter halten", 20, C_TEXT);
+        } else {
+            ui_center(fx, fw, by + 3, "Fertig", 20, C_TEXT);
+            ui_center(fx, fw, by + 25, "1 s halten", 16, C_DIM);
+        }
+        return;
+    }
     else if (done)
         ui_button(M, by, TILE_W, bh, 1, down0, D.f_break ? "Fokus" : "Neuer Block", 1);
     else
         ui_button(M, by, TILE_W, bh, 1, down0, "Start", 1);
 
-    if (running || paused) {
-        /* finishing is a deliberate hold; the fill shows how far */
-        panel(bx1, by, TILE_W, bh, R_TILE, down1 ? C_RAISE2 : C_RAISE, C_LINE);
-        if (D.f_hold > 0)
-            rounded(bx1 + 1, by + 1, (TILE_W - 2) * D.f_hold / 1000, bh - 2, R_TILE - 1, C_JADE_D);
-        ui_center(bx1, TILE_W, by + 9, down1 ? "halten …" : "Fertig · halten", 24, C_TEXT);
-    } else if (done && !D.f_break) {
-        ui_button(bx1, by, TILE_W, bh, 0, down1, "5 min Pause", 0);
+    if (done && !D.f_break) {
+        ui_button(bx1, by, TILE_W, bh, 0, down1, "Kurze Pause", 0);
     } else if (done) {
         ui_button(bx1, by, TILE_W, bh, 0, down1, "Fertig", 0);
     } else {
         char a[16];
-        snprintf(a, sizeof a, "%d min  ›", D.f_minutes);
+        snprintf(a, sizeof a, "Dauer %d min", D.f_minutes);
         ui_button(bx1, by, TILE_W, bh, 0, down1, a, 0);
     }
 }
@@ -455,32 +482,34 @@ static void ui_page_focus(void) {
 /* ---- rest: status and the way into ambient ----------------------------- */
 static void ui_stat(int x, int y, int w, const char *k, const char *v, unsigned vc) {
     panel(x, y, w, 58, R_TILE, C_RAISE, C_LINE);
-    txt(x + 14, y + 8, k, 16, C_DIM);
-    fit(x + 14, y + 28, v, 24, vc, w - 28);
+    txt(x + 14, y + 6, k, 16, C_DIM);
+    fit(x + 14, y + 28, v, tw(v, 24) <= w - 28 ? 24 : 18, vc, w - 28);
 }
 #include "ambient.inc"
 static void ui_page_rest(void) {
     char v[24];
     ui_header("Ruhe & Zustand", C_SOFT);
-    int w = (W - 2 * M - 2 * GAP) / 3;
-    ui_stat(M, 44, w, "Mac", D.online ? "online" : "offline", D.online ? C_JADE : C_CORAL);
-    if (D.last_ms > 0)
-        snprintf(v, sizeof v, "%d ms", D.last_ms);
+    /* the middle card carries a title, so it gets the room */
+    int w0 = 112, w2 = 128, w1 = W - 2 * M - 2 * GAP - w0 - w2;
+    ui_stat(M, 44, w0, "Mac", D.online ? "online" : "offline", D.online ? C_JADE : C_CORAL);
+    char last[48];
+    if (D.last_at[0])
+        snprintf(last, sizeof last, "%s  %s", D.last_at, D.last_title);
     else
-        snprintf(v, sizeof v, "–");
-    ui_stat(M + w + GAP, 44, w, "Letzter Wechsel", v, C_TEXT);
+        snprintf(last, sizeof last, "noch keiner");
+    ui_stat(M + w0 + GAP, 44, w1, "Letzter Wechsel", last, D.last_at[0] ? C_TEXT : C_DIM);
     snprintf(v, sizeof v, "%d %s", D.f_blocks, D.f_blocks == 1 ? "Block" : "Blöcke");
-    ui_stat(M + 2 * (w + GAP), 44, w, "Fokus heute", v, C_TEXT);
+    ui_stat(M + w0 + w1 + 2 * GAP, 44, w2, "Fokus heute", v, C_TEXT);
 
     int y = 112, h = 106, down = D.pressed == 30;
     panel(M, y, W - 2 * M, h, R_TILE, down ? C_RAISE2 : C_PANEL, down ? C_AMBER : C_LINE);
     /* live miniature of the light line */
     ambient_line_mini(M + 1, y + 1, 200, h - 2, D.ms);
     static const char *scenes[4] = {"Orbit", "Relief", "Aurora", "Lichtlinie"};
-    txt(M + 222, y + 18, "Ambient starten", 24, C_TEXT);
+    txt(M + 222, y + 18, "Ruhebild starten", 24, C_TEXT);
     snprintf(v, sizeof v, "Szene: %s", scenes[D.scene & 3]);
-    txt(M + 222, y + 50, v, 16, C_SOFT);
-    txt(M + 222, y + 72, "Tippen weckt nur das Display", 16, C_DIM);
+    txt(M + 222, y + 50, v, 18, C_SOFT);
+    fit(M + 222, y + 74, "Antippen weckt es nur auf", 16, C_DIM, W - 2 * M - 234);
 }
 
 /* Ambient: the scene fills the dark; only a quiet clock remains, or the focus time while a block runs. */

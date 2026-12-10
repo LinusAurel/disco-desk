@@ -232,8 +232,8 @@ static int hit(int x, int y) {
         return 10 + (x / 120 > 3 ? 3 : x / 120);
     if (D.page == PAGE_START || D.page == PAGE_SESSIONS)
         return y >= HEAD ? tile_at(x, y) : -1;
-    if (D.page == PAGE_FOCUS && y >= 170)
-        return x < W / 2 ? 20 : 21;
+    if (D.page == PAGE_FOCUS && y >= 166)
+        return x < ((D.f_state == F_RUNNING || D.f_state == F_PAUSED) ? FOCUS_SPLIT : W / 2) ? 20 : 21;
     if (D.page == PAGE_REST && y >= 108)
         return 30;
     return -1;
@@ -513,6 +513,10 @@ static void process(char *line) {
                 continue;
             f->phase = *ok == '1' ? FB_OK : FB_ERR;
             f->since = now;
+            if (f->phase == FB_OK) {
+                copy(D.last_at, sizeof D.last_at, D.clock);
+                copy(D.last_title, sizeof D.last_title, D.tiles[i].title);
+            }
             copy(f->title, sizeof f->title, title);
             copy(f->detail, sizeof f->detail, detail ? detail : "");
             if (f->phase == FB_ERR && detail && *detail)
