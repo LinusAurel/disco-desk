@@ -11,19 +11,20 @@ Drei Teile arbeiten zusammen:
 ## Am Deck
 
 - **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt – am Mac entsperren, dann erneut tippen“ oder „Sitzung beendet – Tippen setzt sie in Terminal fort“.
-- **Sitzungen**: alle offenen Claude-Code- und Codex-Sitzungen, nach Startzeit sortiert, damit Plätze stabil bleiben. Gleich beginnende Titel werden über den unterscheidenden Teil gekürzt. Senkrecht wischen blättert.
-- **Fokus**: großer Restzeit-Countdown, „endet HH:MM“. Start, Pause und Weiter liegen auf der breiten Taste links; „Fertig“ rechts daneben schließt den Block nach einer Sekunde Halten ab und zählt ihn. Nach dem Block bietet das Deck „Neuer Block“ oder „Kurze Pause“ an. Der Block läuft auf dem Board weiter, auch ohne Mac. Startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
-- **Ruhe**: Verbindung, letzter Wechsel, Fokusblöcke heute und der Zugang zum Ruhebild.
-- **Ruhebild** startet nach der eingestellten Zeit (Standard 2 min): Lichtlinie, Orbit, Relief oder Aurora mit dezenter Uhr, während eines Fokusblocks mit der Restzeit. Die erste Berührung weckt nur das Display. „Bewegung reduzieren“ schaltet Überblendungen ab.
+- **Sitzungen**: alle laufenden Claude-Code- und Codex-Sitzungen, die neuesten zuerst, dazu höchstens vier kürzlich beendete. Senkrecht wischen blättert; oben rechts steht die Seite.
+- **Fokus**: vier Längen (15, 25, 50, 90 min), ein Tipp startet den Block. Während des Blocks zeigt ein Ring die Restzeit und „bis HH:MM“, daneben, wie viele Sitzungen warten, und die Fokuszeit des Tages. Pause und Weiter liegen links, „Fertig“ rechts schließt nach einer Sekunde Halten ab. Danach beginnt von selbst eine kurze Pause: ein wechselnder Satz und die Sitzungen, die währenddessen gewartet haben, direkt antippbar. Der Block läuft auf dem Board weiter, auch ohne Mac; startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
+- **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der Fokusseite: große Uhr über einer von zehn Szenen (Orbit, Relief, Aurora, Lichtlinie, Sternbahnen, Gezeiten, Dämmerung, Pendel, Glut, Regenglas). Seitlich wischen wechselt die Szene, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ hält die Szene an und schaltet Überblendungen ab.
+- **Navigation**: seitlich wischen wechselt die Seite, die Punkte unten zeigen, wo man ist; ein Tipp auf den Punktstreifen springt direkt.
 
 Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „offline“ und meldet Tipps sofort als „Mac nicht verbunden“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
 
 ## Auf dem Mac
 
-- **Deck** (⌘1): Vorschau der Startseite in Originalgröße (1:1, umschaltbar auf 2×), gezeichnet vom selben C-Code wie die Firmware. Platz in der Vorschau anklicken, Belegung wählen (Sitzung, App, Kurzbefehl, Link oder frei), mit ⌘← / ⌘→ verschieben und mit „Am Mac testen“ (⌘T) genau so auslösen, wie das Board es täte. ⌘S speichert. Links unten steht, ob die Einstellung ungespeichert, nur lokal gespeichert oder auf dem Board bestätigt ist.
-- **Fokus** (⌘2): Blocklänge und Fernbedienung des laufenden Blocks.
-- **Ruhebild** (⌘3): Szene, Ruhezeit, „Bewegung reduzieren“, „Auf dem Deck zeigen“.
-- **Zustand** (⌘4): Verbindung, letzter Wechsel mit Dauer, Berechtigungen des Agenten.
+- **Überblick** (⌘1): Live-Vorschau des Decks (gezeichnet vom selben C-Code wie die Firmware, Seiten umschaltbar, „Aufs Deck“ zeigt sie dort), letzter Wechsel, Fokus heute und die Sitzungen, die auf dich warten, jede mit „Holen“. Ein Problem steht oben als Hinweis mit passender Lösung.
+- **Startseite** (⌘2): die vier Kacheln. Ziel aus der Liste auf eine Kachel ziehen oder Kachel anklicken und rechts wählen (automatisch, Sitzung, App, Kurzbefehl, Link). Kacheln untereinander ziehen tauscht sie, ⌘← / ⌘→ verschiebt, ⌘⌫ leert, „Am Mac testen“ (⌘T) löst sie aus wie das Deck. Änderungen werden sofort gespeichert, ⌘Z macht sie rückgängig.
+- **Fokus** (⌘3): Block mit einem Tipp starten (15, 25, 50 oder 90 min, ⌥1–4), anhalten, beenden, Pause. Daneben die Zeit von heute und „Nicht stören“ mit Einrichtungshilfe für die beiden Kurzbefehle.
+- **Uhr** (⌘4): Szene aus allen zehn wählen (← / →), wann die Uhr erscheint, „Bewegung reduzieren“, „Jetzt aufs Deck“. Wischt du am Deck die Szene weiter, übernimmt die App das.
+- **Zustand** (⌘5): Hostdienst, Deck, Abgleich, Wechsel-Helfer, Bedienungshilfen, Automation und Kurzbefehle, jeweils mit einer Lösung, dazu Firmware, letzter Wechsel und App-Version.
 
 Einstellungen und Status liegen in `~/Library/Application Support/DiscoDesk/` (`deck.json`, `status.json`, `host-state.json`). Unbekannte Schlüssel in `deck.json` bleiben erhalten.
 
@@ -46,4 +47,4 @@ Der Hostdienst prüft alle 5 Minuten, ob beide Kurzbefehle existieren, und melde
 
 Die aktuelle Firmware ist `firmware/disco-desk.bin`. Frühere Stände: `firmware/recovery/deck-v1.bin`, `firmware/recovery/deck-v2.bin` und das ursprüngliche Flash-Abbild `firmware/recovery/original-internal-flash.bin`. Vor dem Flashen den Hostdienst stoppen (`launchctl bootout gui/$(id -u)/de.disco-desk.host`), dann `st-flash --connect-under-reset --reset write DATEI 0x08000000`, danach den Dienst wieder laden (`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/de.disco-desk.host.plist`). Flashen ändert keine Einstellungen; die liegen auf dem Mac.
 
-Die Schrift ist Inter Medium unter der SIL Open Font License; die Glyphen sind eingecheckt und lassen sich mit `firmware/tools/make_font.py` neu erzeugen.
+Die Schrift ist Mona Sans unter der SIL Open Font License (`firmware/tools/fonts/`): Text in normaler Breite, Ziffern im breitesten, leichtesten Schnitt. Die Glyphen sind eingecheckt und lassen sich mit `uv run --with pillow python firmware/tools/make_font.py` neu erzeugen.
