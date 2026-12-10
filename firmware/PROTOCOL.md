@@ -11,22 +11,24 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | `T\|bank\|i\|token\|state\|hue\|icon\|title\|meta` | one tile; bank 0 is the start page, 1+ are session pages |
 | `R\|token\|ok\|title\|detail` | result of a tap, sent only after the switch was verified |
 | `L\|ms` | latency of the last verified switch |
-| `F\|state\|break\|total\|left\|blocks\|minutes` | focus state from the Mac or a restore after a deck restart |
+| `F\|state\|break\|total\|left\|blocks\|minutes[\|today]` | focus state from the Mac or a restore after a deck restart; `today` is the day's focus in seconds; minutes 5–120, total ≤ 7200 |
 | `LOOK\|theme\|night\|face` | theme 0 Nachtglas, 1 Braun; night 0/1; Braun clock face 0 analog, 1 digits |
-| `LOCK\|1` / `LOCK\|0` | lock to the clock (taps and `G` ignored) / release; follows the Mac screen lock |
+| `LOCK\|1` / `LOCK\|0` | lock to the clock (taps and `G` ignored, display on) / release; follows the Mac screen lock, repeated every 10 s, only a change acts |
 | `DISPLAY\|0` / `DISPLAY\|1` | panel off until the next touch / on |
 | `MSG\|text` | short message in the header for 10 s |
 | `G\|page` | show a page: 0 start, 1 sessions, 2 focus, 3 clock |
 | `PING` | deck answers `DECK 3 LCD=… TOUCH=… TAPS=… PAGE=… FRAMES=… BANK=… FB=… F=…` |
 | `METRICS` | `METRICS\|count\|avg_us\|max_us\|frame_interval\|page` |
-| `FREEZE\|ms` | hold the current frame (for a clean frame read) |
-| `SIM\|x0\|y0\|x1\|y1\|ms` | replay a touch stroke in panel coordinates |
+| `FREEZE\|ms` | hold the current frame for at most 20 s (for a clean frame read) |
+| `CAPTURE` | debug only: streams the frame over UART as `FRAME 480 272 RGB888 RLE8`; blocks the deck for seconds |
+| `SIM\|x0\|y0\|x1\|y1\|ms` | replay a touch stroke in panel coordinates, ms 0–5000 |
 
 ## Deck to host
 
 | Line | Meaning |
 |---|---|
 | `HELLO DISCO-3` | after boot; the host then resends everything |
+| `CONFIG rev` | a `C` line was applied; `rev` is its revision |
 | `TAP\|i\|token\|bank` | a tile was tapped |
 | `BANK\|n` | deck wants the tiles of session page n |
 | `FOCUS\|state\|break\|total\|left\|blocks\|minutes\|today` | focus changed on the deck |
@@ -43,4 +45,4 @@ python3 host/deckctl.py '{"cmd":"sim","x0":100,"y0":130,"x1":300,"y1":130,"ms":2
 python3 host/deckctl.py frame out.png
 ```
 
-`send` passes only `PING`, `METRICS`, `C`, `MSG`, `DISPLAY` and `LOCK` through.
+`send` passes only single lines starting with `PING`, `METRICS`, `C`, `MSG`, `DISPLAY` or `LOCK`; only `PING` and `METRICS` return a reply. Lines are at most 119 bytes.
