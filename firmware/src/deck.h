@@ -31,6 +31,7 @@ typedef struct {
     char clock[6], date[32], toast[64];
     uint32_t toast_until;
     int cpu, last_ms;
+    char last_at[6], last_title[32]; /* last verified switch, as the deck saw it */
     /* focus block, all in seconds */
     int f_state, f_break, f_total, f_left, f_minutes, f_hold, f_blocks, f_end_known;
     char f_end[6];

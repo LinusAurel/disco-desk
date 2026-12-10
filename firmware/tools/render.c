@@ -85,7 +85,7 @@ int main(int argc, char **argv) {
     tile(0, "Deck-Editor", "Produktarbeit · disco-desk", "WAIT", 0, 0, ICON_TERMINAL);
     tile(1, "Fokusmodus", "Produktarbeit · disco-desk", "WORK", 1, 0, ICON_TERMINAL);
     tile(2, "Überarbeitung Größentabelle Herbstkollektion", "loyft-shop", "DONE", 2, 0, ICON_DESKTOP);
-    tile(3, "Rechnungsprüfung", "finance", "IDLE", 3, 0, ICON_CODEX);
+    tile(3, "Produktentscheidungen offen", "finance", "IDLE", 3, 0, ICON_CODEX);
     save(dir, "07-sessions");
     base();
     D.page = PAGE_FOCUS;
@@ -121,6 +121,8 @@ int main(int argc, char **argv) {
     base();
     D.page = PAGE_REST;
     D.last_ms = 214;
+    snprintf(D.last_at, sizeof D.last_at, "09:38");
+    snprintf(D.last_title, sizeof D.last_title, "disco-desk");
     save(dir, "14-rest");
     base();
     D.page = PAGE_AMBIENT;
