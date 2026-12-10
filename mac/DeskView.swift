@@ -1,467 +1,478 @@
+import AppKit
 import SwiftUI
+
+// MARK: preview, drawn by the firmware's renderer
+
+struct PreviewTile { var title: String; var meta: String; var state: String; var hue: Int; var icon: Int }
+
+private let iconCodes = ["terminal": 0, "desktop": 1, "codex": 2, "app": 3, "shortcut": 4, "url": 5, "empty": 6]
+
+@MainActor func previewTile(_ model: DeskModel, _ i: Int) -> PreviewTile {
+    let spec = model.tiles[i]
+    if model.isSaved(i), let live = model.status?.tiles, live.indices.contains(i) {
+        let t = live[i]
+        return PreviewTile(title: t.title, meta: t.meta, state: t.state, hue: t.hue, icon: iconCodes[t.icon] ?? 3)
+    }
+    let sessions = model.status?.sessions ?? []
+    switch spec.kind {
+    case "recent":
+        let pool = sessions.filter { $0.source == spec.source && $0.state != "ENDED" }
+        let rank = ["WAIT": 3, "WORK": 2, "DONE": 1]
+        if let s = pool.max(by: { (rank[$0.state] ?? 0) < (rank[$1.state] ?? 0) }) {
+            return PreviewTile(title: s.title, meta: s.project, state: s.state, hue: 0, icon: iconCodes[s.icon] ?? 0)
+        }
+        return PreviewTile(title: spec.source == "codex" ? "Codex" : "Claude", meta: "keine offene Sitzung", state: "IDLE", hue: 255, icon: 3)
+    case "session":
+        let s = sessions.first { $0.id == spec.session }
+        return PreviewTile(title: spec.label.isEmpty ? (s?.title ?? "Sitzung") : spec.label, meta: s?.project ?? "", state: s?.state ?? "ENDED", hue: 1, icon: iconCodes[s?.icon ?? "terminal"] ?? 0)
+    case "app":
+        let app = NSRunningApplication.runningApplications(withBundleIdentifier: spec.bundle).first
+        let name = spec.label.isEmpty ? (app?.localizedName ?? spec.bundle.components(separatedBy: ".").last ?? "App") : spec.label
+        return PreviewTile(title: name, meta: app == nil ? "Tippen startet" : "", state: app == nil ? "OFF" : "APP", hue: 255, icon: 3)
+    case "shortcut":
+        return PreviewTile(title: spec.label.isEmpty ? spec.name : spec.label, meta: "Kurzbefehl", state: "IDLE", hue: 255, icon: 4)
+    case "url":
+        return PreviewTile(title: spec.label.isEmpty ? "Link" : spec.label, meta: URL(string: spec.url)?.scheme ?? "", state: "IDLE", hue: 255, icon: 5)
+    default:
+        return PreviewTile(title: "", meta: "", state: "EMPTY", hue: 255, icon: 6)
+    }
+}
+
+@MainActor func renderDeck(_ model: DeskModel, page: Int, pressed: Int = -1, ms: UInt32 = 100_000,
+                           feedback: (Int, Int, String)? = nil) -> CGImage? {
+    deck_preview_reset()
+    for i in 0..<4 {
+        let t = previewTile(model, i)
+        deck_preview_tile(Int32(i), t.title, t.meta, t.state, Int32(t.hue), Int32(t.icon))
+    }
+    let clock = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+    deck_preview_set(Int32(page), model.status?.online == true ? 1 : 0, clock, Int32(model.scene), model.reduceMotion ? 1 : 0, Int32(pressed))
+    if let f = model.status?.focus {
+        let left = f.state == 1 ? max(0, Int((f.endsAt ?? 0) - Date().timeIntervalSince1970)) : f.left
+        deck_preview_focus(Int32(f.state), Int32(f.break), Int32(f.total), Int32(left), Int32(f.minutes), Int32(f.blocks), "")
+    } else {
+        deck_preview_focus(0, 0, 0, 0, Int32(model.focusMinutes), 0, "")
+    }
+    if let (i, phase, title) = feedback { deck_preview_feedback(Int32(i), Int32(phase), title, ms &- 300) }
+    var buffer = Data(count: 480 * 272 * 4)
+    buffer.withUnsafeMutableBytes { deck_preview_render(ms, $0.bindMemory(to: UInt32.self).baseAddress!) }
+    guard let provider = CGDataProvider(data: buffer as CFData) else { return nil }
+    return CGImage(width: 480, height: 272, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 480 * 4,
+                   space: CGColorSpaceCreateDeviceRGB(),
+                   bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue)],
+                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+}
+
+/// The deck at its real pixel size (or doubled), with the board's bezel; tapping a tile selects it.
+struct DeckPreview: View {
+    @ObservedObject var model: DeskModel
+    var page = 0
+    var scale: CGFloat = 1
+    var selectable = true
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: page == 4 && !reduce ? 1.0 / 30 : 1, paused: false)) { tl in
+            let ms = UInt32(truncatingIfNeeded: Int64(tl.date.timeIntervalSinceReferenceDate * 1000))
+            if let image = renderDeck(model, page: page, ms: ms) {
+                Image(decorative: image, scale: 1)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 480 * scale, height: 272 * scale)
+                    .overlay(alignment: .topLeading) {
+                        if selectable && page == 0 {
+                            let i = model.selected
+                            RoundedRectangle(cornerRadius: 14 * scale)
+                                .strokeBorder(Ink.amber, lineWidth: 2)
+                                .frame(width: 228 * scale, height: 88 * scale)
+                                .offset(x: CGFloat(10 + (i % 2) * 232) * scale, y: CGFloat(40 + (i / 2) * 92) * scale)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { p in
+                        guard selectable, page == 0 else { return }
+                        let x = p.x / scale, y = p.y / scale
+                        guard y > 36, y < 224 else { return }
+                        model.selected = (y < 130 ? 0 : 2) + (x < 240 ? 0 : 1)
+                    }
+            }
+        }
+        .padding(14)
+        .background(Color.black, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+        .accessibilityLabel("Vorschau des Decks")
+    }
+}
+
+// MARK: shell
+
+enum Section: String, CaseIterable, Identifiable {
+    case deck = "Deck", focus = "Fokus", ambient = "Ambient", state = "Zustand"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .deck: "square.grid.2x2"
+        case .focus: "timer"
+        case .ambient: "sparkles"
+        case .state: "dot.radiowaves.left.and.right"
+        }
+    }
+}
 
 struct DeskView: View {
     @ObservedObject var model: DeskModel
 
-
-    private let saverOptions = [30, 60, 120, 300, 0]
-    private let focusOptions = [15, 25, 45, 50]
-
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Rectangle().fill(Palette.line).frame(height: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Picker("Bereich",selection:$model.section) {
-                        Label("Tasten",systemImage:"square.grid.2x2").tag(0)
-                        Label("Ambient",systemImage:"sparkles").tag(1)
-                    }.pickerStyle(.segmented).frame(maxWidth:280)
-                    if model.section==1 { SceneGallery(model:model) } else {
-                    HStack(alignment: .top, spacing: 16) {
-                        previewPanel
-                            .frame(width: 330)
-                        editorPanel
-                            .frame(maxWidth: .infinity)
-                    }
-                    }
-                    optionsPanel
-                }
-                .padding(20)
-            }
-            Rectangle().fill(Palette.line).frame(height: 1)
-            footer
-        }
-        .background(Palette.bg)
-        .frame(minWidth: 780, minHeight: 545)
-        .preferredColorScheme(.dark)
-        .tint(Palette.amber)
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "square.grid.2x2.fill")
-                .font(.title2)
-                .foregroundStyle(Palette.amber)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Disco Desk")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                Text("Aktionstasten, Fokus-Timer und Bildschirmschoner")
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
-            }
-            Spacer(minLength: 12)
-            ConnectionBadge(
-                connected: model.connected,
-                devicePage: model.devicePage,
-                lastSeen: model.lastSeen
-            )
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
-        .background(Palette.panel)
-    }
-
-    // MARK: Preview
-
-    private var previewPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(
-                title: "Vorschau",
-                subtitle: "Entwurf der vier Tasten. Klicke auf eine Taste, um sie zu bearbeiten."
-            )
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                spacing: 10
-            ) {
-                ForEach(model.drafts.indices, id: \.self) { i in
-                    let action = model.drafts[i]
-                    SlotTile(
-                        number: i + 1,
-                        title: action.label.isEmpty ? (action.shortcut.isEmpty ? defaultLabel(i) : action.shortcut) : action.label,
-                        detail: action.shortcut.isEmpty
-                            ? "Werksfunktion: \(defaultLabel(i))"
-                            : "Kurzbefehl: \(action.shortcut)",
-                        usesFallback: action.shortcut.isEmpty,
-                        isSelected: model.selected == i
-                    ) {
-                        model.selected = i
+        HStack(spacing: 0) {
+            sidebar
+            Divider().overlay(Ink.line)
+            scroller {
+                Group {
+                    switch model.section {
+                    case .deck: DeckEditor(model: model)
+                    case .focus: FocusPane(model: model)
+                    case .ambient: AmbientPane(model: model)
+                    case .state: StatePane(model: model)
                     }
                 }
+                .padding(28)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
-        .modifier(PanelStyle())
+        .background(Ink.ground)
+        .foregroundStyle(Ink.text)
+        .font(.custom("Inter", size: 13))
     }
 
-    // MARK: Editor
+    @ViewBuilder private func scroller<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if model.snapshot { content().frame(maxHeight: .infinity, alignment: .top) } else { ScrollView { content() } }
+    }
 
-    @ViewBuilder
-    private var editorPanel: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if model.drafts.indices.contains(model.selected) {
-                let i = model.selected
-                SectionTitle(
-                    title: "Taste \(i + 1) bearbeiten",
-                    subtitle: "Werksbelegung: \(defaultLabel(i))"
-                )
-
-                FieldBlock(title: "Beschriftung") {
-                    TextField("z. B. \(defaultLabel(i))", text: $model.drafts[i].label)
-                        .textFieldStyle(.roundedBorder)
-                }
-
-                FieldBlock(title: "Kurzbefehl auswählen") {
-                    HStack(spacing: 8) {
-                        Picker("Kurzbefehl", selection: $model.drafts[i].shortcut) {
-                            Text("Werksfunktion verwenden").tag("")
-                            Divider()
-                            ForEach(shortcutOptions(current: model.drafts[i].shortcut), id: \.self) { name in
-                                Text(name).tag(name)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(maxWidth: .infinity)
-
-                        Button {
-                            model.refreshShortcuts()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .help("Kurzbefehle dieses Macs neu laden")
-                        .accessibilityLabel("Kurzbefehle neu laden")
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Ink.amber).frame(width: 22, height: 22)
+                    .overlay(RoundedRectangle(cornerRadius: 3).fill(Ink.ground).frame(width: 10, height: 7))
+                Text("Disco Desk").font(.system(size: 15, weight: .semibold))
+            }.padding(.bottom, 18)
+            ForEach(Array(Section.allCases.enumerated()), id: \.element) { n, s in
+                Button { model.section = s } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: s.icon).frame(width: 18)
+                        Text(s.rawValue)
+                        Spacer()
+                        Text("⌘\(n + 1)").font(.system(size: 11)).foregroundStyle(Ink.dim)
                     }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(model.section == s ? Ink.raise : .clear, in: RoundedRectangle(cornerRadius: Ink.small + 2, style: .continuous))
+                    .contentShape(Rectangle())
                 }
-
-                FieldBlock(title: "Oder Namen eingeben") {
-                    TextField("Name genau wie in der Kurzbefehle-App", text: $model.drafts[i].shortcut)
-                        .textFieldStyle(.roundedBorder)
-                }
-
-                shortcutHint(for: i)
-            } else {
-                SectionTitle(title: "Keine Taste ausgewählt", subtitle: "Wähle links eine Taste aus.")
+                .buttonStyle(.plain)
+                .keyboardShortcut(KeyEquivalent(Character("\(n + 1)")), modifiers: .command)
             }
+            Spacer()
+            SyncBadge(model: model)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .modifier(PanelStyle())
-    }
-
-    @ViewBuilder
-    private func shortcutHint(for i: Int) -> some View {
-        let shortcut = model.drafts[i].shortcut
-        if shortcut.isEmpty {
-            HintRow(
-                symbol: "gearshape",
-                color: Palette.muted,
-                text: "Ohne Kurzbefehl führt die Taste ihre Werksfunktion „\(defaultLabel(i))“ aus."
-            )
-        } else if !model.shortcuts.contains(shortcut) {
-            HintRow(
-                symbol: "exclamationmark.triangle.fill",
-                color: Palette.amber,
-                text: "„\(shortcut)“ steht nicht in der Liste der Kurzbefehle dieses Macs."
-            )
-        } else {
-            HintRow(
-                symbol: "checkmark.circle.fill",
-                color: Palette.ok,
-                text: "Kurzbefehl auf diesem Mac gefunden."
-            )
-        }
-        if model.shortcuts.isEmpty {
-            HintRow(
-                symbol: "info.circle",
-                color: Palette.muted,
-                text: "Keine Kurzbefehle gefunden. Du kannst den Namen trotzdem eingeben."
-            )
-        }
-    }
-
-    // MARK: Options
-
-    private var optionsPanel: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Fokus-Timer", systemImage: "timer")
-                    .font(.headline)
-                    .foregroundStyle(Palette.text)
-                Picker("Fokus-Timer", selection: $model.focusMinutes) {
-                    ForEach(focusOptions, id: \.self) { minutes in
-                        Text("\(minutes) Min.").tag(minutes)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                Text("Dauer einer Fokus-Sitzung.")
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(PanelStyle())
-
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Bildschirmschoner", systemImage: "moon.stars")
-                    .font(.headline)
-                    .foregroundStyle(Palette.text)
-                Picker("Bildschirmschoner", selection: $model.saverSeconds) {
-                    ForEach(saverOptions, id: \.self) { seconds in
-                        Text(saverLabel(seconds)).tag(seconds)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                Text(model.saverSeconds == 0
-                     ? "Der Bildschirmschoner ist ausgeschaltet."
-                     : "Startet nach \(saverLabel(model.saverSeconds)) ohne Eingabe.")
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(PanelStyle())
-        }
-    }
-
-    // MARK: Footer
-
-    private var footer: some View {
-        HStack(spacing: 12) {
-            statusView
-            if !model.message.isEmpty {
-                Text(model.message)
-                    .font(.callout)
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(2)
-                    .truncationMode(.tail)
-                    .help(model.message)
-            }
-            Spacer(minLength: 12)
-            Button("Verwerfen") {
-                model.revert()
-            }
-            .disabled(!model.dirty)
-            .keyboardShortcut(.cancelAction)
-
-            Button {
-                model.save()
-            } label: {
-                Label("Speichern", systemImage: "square.and.arrow.down")
-            }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut("s", modifiers: .command)
-            .disabled(!model.dirty)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(Palette.panel)
-    }
-
-    @ViewBuilder
-    private var statusView: some View {
-        if model.dirty {
-            Label("Ungespeicherte Änderungen", systemImage: "pencil.circle.fill")
-                .foregroundStyle(Palette.amber)
-                .font(.callout.weight(.medium))
-                .fixedSize()
-        } else if model.applied {
-            Label("Vom Gerät übernommen", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(Palette.ok)
-                .font(.callout.weight(.medium))
-                .fixedSize()
-        } else {
-            Label("Wartet auf Bestätigung des Geräts", systemImage: "clock")
-                .foregroundStyle(Palette.muted)
-                .font(.callout.weight(.medium))
-                .fixedSize()
-        }
-    }
-
-    // MARK: Helpers
-
-    private func defaultLabel(_ i: Int) -> String {
-        model.defaults.indices.contains(i) ? model.defaults[i] : "Taste \(i + 1)"
-    }
-
-    private func shortcutOptions(current: String) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
-        for name in model.shortcuts where !name.isEmpty && seen.insert(name).inserted {
-            result.append(name)
-        }
-        if !current.isEmpty && !seen.contains(current) {
-            result.append(current)
-        }
-        return result
-    }
-
-    private func saverLabel(_ seconds: Int) -> String {
-        switch seconds {
-        case 0: return "Aus"
-        case ..<60: return "\(seconds) s"
-        default: return "\(seconds / 60) Min."
-        }
+        .padding(18)
+        .frame(width: 210)
+        .background(Ink.panel)
     }
 }
 
-// MARK: - Palette
-
-private enum Palette {
-    static let bg = Color(red: 0.055, green: 0.078, blue: 0.137)
-    static let panel = Color(red: 0.078, green: 0.110, blue: 0.188)
-    static let tile = Color(red: 0.102, green: 0.141, blue: 0.235)
-    static let line = Color(red: 0.180, green: 0.227, blue: 0.333)
-    static let text = Color(red: 0.925, green: 0.937, blue: 0.957)
-    static let muted = Color(red: 0.600, green: 0.650, blue: 0.740)
-    static let amber = Color(red: 1.000, green: 0.722, blue: 0.259)
-    static let ok = Color(red: 0.400, green: 0.820, blue: 0.560)
-    static let off = Color(red: 0.950, green: 0.420, blue: 0.420)
-}
-
-// MARK: - Supporting views
-
-private struct PanelStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.panel))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Palette.line, lineWidth: 1)
-            )
-    }
-}
-
-private struct SectionTitle: View {
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(Palette.text)
-            Text(subtitle)
-                .font(.caption)
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-private struct FieldBlock<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: () -> Content
-
+struct SyncBadge: View {
+    @ObservedObject var model: DeskModel
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.muted)
-            content()
-        }
-    }
-}
-
-private struct HintRow: View {
-    let symbol: String
-    let color: Color
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: symbol)
-                .foregroundStyle(color)
-            Text(text)
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.caption)
-    }
-}
-
-private struct ConnectionBadge: View {
-    let connected: Bool
-    let devicePage: String
-    let lastSeen: String
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(connected ? Palette.ok : Palette.off)
-                    .frame(width: 8, height: 8)
-                Text(connected ? "Verbunden" : "Nicht verbunden")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(Palette.text)
+            switch model.sync {
+            case .unsaved: Pill(text: "Ungespeichert", color: Ink.amber)
+            case .local: Pill(text: "Nur lokal gespeichert", color: Ink.blue)
+            case .board: Pill(text: "Auf dem Board", color: Ink.jade)
+            case .offline: Pill(text: "Board offline", color: Ink.coral)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(Palette.tile))
-            .overlay(Capsule().strokeBorder(connected ? Palette.ok.opacity(0.5) : Palette.off.opacity(0.5), lineWidth: 1))
+            Text(detail).font(.system(size: 11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    var detail: String {
+        switch model.sync {
+        case .unsaved: "⌘S speichert und schickt es ans Board."
+        case .local: "Gespeichert, das Board hat es noch nicht bestätigt."
+        case .board: "Rev \(model.revision.prefix(4)) bestätigt."
+        case .offline: "Gespeichert. Es geht ans Board, sobald es verbunden ist."
+        }
+    }
+}
 
-            if !devicePage.isEmpty || !lastSeen.isEmpty {
-                HStack(spacing: 10) {
-                    if !devicePage.isEmpty {
-                        Text("Seite: \(devicePage)")
-                    }
-                    if !lastSeen.isEmpty {
-                        Text("Zuletzt gesehen: \(lastSeen)")
-                    }
+// MARK: deck editor
+
+struct DeckEditor: View {
+    @ObservedObject var model: DeskModel
+    private var doubled: Bool { model.doubled }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            header
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 10) {
+                    DeckPreview(model: model, page: 0, scale: doubled ? 2 : 1)
+                    HStack {
+                        Text(doubled ? "2× vergrößert" : "1:1 – so groß wie auf dem Board").font(.system(size: 11)).foregroundStyle(Ink.dim)
+                        Spacer()
+                        Toggle("2×", isOn: $model.doubled).toggleStyle(.switch).controlSize(.mini)
+                    }.frame(width: 480 * (doubled ? 2 : 1) + 28)
                 }
-                .font(.caption)
-                .foregroundStyle(Palette.muted)
-                .lineLimit(1)
+                if !doubled { inspector.frame(minWidth: 300, maxWidth: 380) }
+            }
+            if doubled { inspector.frame(maxWidth: 520) }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Startseite").font(.system(size: 26, weight: .semibold))
+                Text("Vier Plätze, ein Tipp. Wähle einen Platz in der Vorschau.").foregroundStyle(Ink.dim)
+            }
+            Spacer()
+            Button("Verwerfen") { model.revert() }.disabled(!model.dirty).keyboardShortcut(.escape, modifiers: [])
+            Button("Speichern") { model.save() }.disabled(!model.dirty).keyboardShortcut("s").buttonStyle(.borderedProminent).tint(Ink.amber)
+        }
+    }
+
+    private var inspector: some View {
+        let i = model.selected
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Eyebrow("Platz \(i + 1)")
+                Spacer()
+                Button { model.move(i, by: -1) } label: { Image(systemName: "arrow.left") }
+                    .disabled(i == 0).help("Nach vorn verschieben (⌘←)").keyboardShortcut(.leftArrow, modifiers: .command)
+                Button { model.move(i, by: 1) } label: { Image(systemName: "arrow.right") }
+                    .disabled(i == 3).help("Nach hinten verschieben (⌘→)").keyboardShortcut(.rightArrow, modifiers: .command)
+            }
+            Picker("Belegung", selection: assignment(i)) {
+                Text("Wichtigste Claude-Sitzung").tag("recent-claude")
+                Text("Wichtigste Codex-Sitzung").tag("recent-codex")
+                Text("Bestimmte Sitzung").tag("session")
+                Text("App").tag("app")
+                Text("Kurzbefehl").tag("shortcut")
+                Text("Link").tag("url")
+                Text("Frei").tag("empty")
+            }
+            .pickerStyle(.menu)
+            detail(i)
+            TextField("Eigener Titel (optional)", text: $model.tiles[i].label).textFieldStyle(.roundedBorder)
+            if model.tiles[i].kind == "recent" {
+                Text("Zeigt die Sitzung, die dich gerade am meisten braucht: wartend vor arbeitend vor fertig.")
+                    .font(.system(size: 11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            Divider().overlay(Ink.line)
+            HStack {
+                Button { model.test(model.tiles[i]) } label: { Label("Am Mac testen", systemImage: "play.fill") }
+                    .disabled(model.testing || model.tiles[i].kind == "empty").keyboardShortcut("t")
+                if model.testing { ProgressView().controlSize(.small) }
+            }
+            if !model.testResult.isEmpty {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: model.testOK == true ? "checkmark.circle.fill" : model.testOK == false ? "exclamationmark.triangle.fill" : "clock")
+                        .foregroundStyle(model.testOK == true ? Ink.jade : model.testOK == false ? Ink.coral : Ink.dim)
+                    Text(model.testResult).fixedSize(horizontal: false, vertical: true)
+                }.font(.system(size: 12))
             }
         }
-        .accessibilityElement(children: .combine)
+        .panel()
+    }
+
+    private func assignment(_ i: Int) -> Binding<String> {
+        Binding(
+            get: { model.tiles[i].kind == "recent" ? "recent-" + model.tiles[i].source : model.tiles[i].kind },
+            set: { v in
+                if v.hasPrefix("recent-") {
+                    model.tiles[i].kind = "recent"
+                    model.tiles[i].source = String(v.dropFirst(7))
+                } else {
+                    model.tiles[i].kind = v
+                }
+            })
+    }
+
+    @ViewBuilder private func detail(_ i: Int) -> some View {
+        switch model.tiles[i].kind {
+        case "session":
+            Picker("Sitzung", selection: $model.tiles[i].session) {
+                Text("Wählen …").tag("")
+                ForEach(model.status?.sessions ?? []) { s in
+                    Text("\(s.title) · \(s.project)").tag(s.id)
+                }
+            }.pickerStyle(.menu)
+        case "app":
+            Picker("App", selection: $model.tiles[i].bundle) {
+                Text("Wählen …").tag("")
+                if !model.tiles[i].bundle.isEmpty && !model.runningApps.contains(where: { $0.0 == model.tiles[i].bundle }) {
+                    Text(model.tiles[i].bundle).tag(model.tiles[i].bundle)
+                }
+                ForEach(model.runningApps, id: \.0) { app in Text(app.1).tag(app.0) }
+            }.pickerStyle(.menu)
+        case "shortcut":
+            Picker("Kurzbefehl", selection: $model.tiles[i].name) {
+                Text("Wählen …").tag("")
+                ForEach(model.shortcuts, id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.menu)
+        case "url":
+            TextField("codex://… oder claude://…", text: $model.tiles[i].url).textFieldStyle(.roundedBorder)
+        default:
+            EmptyView()
+        }
     }
 }
 
-private struct SlotTile: View {
-    let number: Int
-    let title: String
-    let detail: String
-    let usesFallback: Bool
-    let isSelected: Bool
-    let action: () -> Void
+// MARK: focus
 
+struct FocusPane: View {
+    @ObservedObject var model: DeskModel
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
+        let f = model.status?.focus
+        let state = f?.state ?? 0
+        VStack(alignment: .leading, spacing: 22) {
+            Text("Fokusblock").font(.system(size: 26, weight: .semibold))
+            HStack(alignment: .top, spacing: 24) {
+                DeckPreview(model: model, page: 2, selectable: false)
+                VStack(alignment: .leading, spacing: 14) {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let left = state == 1 ? max(0, Int((f?.endsAt ?? 0) - Date().timeIntervalSince1970)) : (f?.left ?? model.focusMinutes * 60)
+                        Text(String(format: "%02d:%02d", left / 60, left % 60))
+                            .font(.system(size: 64, weight: .light)).monospacedDigit()
+                            .foregroundStyle(state == 2 ? Ink.dim : state == 3 ? Ink.jade : Ink.text)
+                    }
+                    Text(["Bereit", "Läuft", "Pausiert – die Zeit steht", "Geschafft"][min(state, 3)])
+                        .foregroundStyle([Ink.dim, Ink.amber, Ink.soft, Ink.jade][min(state, 3)])
+                    HStack {
+                        switch state {
+                        case 1:
+                            Button("Pause") { model.focus("pause") }.keyboardShortcut("p")
+                            Button("Abschließen") { model.focus("finish") }
+                        case 2:
+                            Button("Weiter") { model.focus("resume") }.buttonStyle(.borderedProminent).tint(Ink.amber).keyboardShortcut("p")
+                            Button("Abschließen") { model.focus("finish") }
+                        case 3:
+                            Button("Neuer Block") { model.focus("start") }.buttonStyle(.borderedProminent).tint(Ink.amber)
+                            Button("5 min Pause") { model.focus("break") }
+                        default:
+                            Button("Start") { model.focus("start") }.buttonStyle(.borderedProminent).tint(Ink.amber).keyboardShortcut(.return, modifiers: .command)
+                        }
+                    }
+                    Text("Das Board zählt auch ohne Mac weiter. Startet es neu, setzt der Mac den Block mit der richtigen Restzeit fort.")
+                        .font(.system(size: 11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+                    Divider().overlay(Ink.line)
+                    Eyebrow("Blocklänge")
+                    Picker("Blocklänge", selection: $model.focusMinutes) {
+                        ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) min").tag($0) }
+                    }.pickerStyle(.segmented).labelsHidden()
+                    if model.dirty { Button("Speichern") { model.save() }.keyboardShortcut("s") }
+                    Text("Heute: \(f?.blocks ?? 0) \((f?.blocks ?? 0) == 1 ? "Block" : "Blöcke")").foregroundStyle(Ink.dim)
+                }.panel().frame(maxWidth: 380)
+            }
+        }
+    }
+}
+
+// MARK: ambient
+
+struct AmbientPane: View {
+    @ObservedObject var model: DeskModel
+    private let scenes = [(3, "Lichtlinie", "Eine Lichtspur wandert langsam durchs Dunkel."),
+                          (0, "Orbit", "Ein Planet mit Ringen und Monden."),
+                          (1, "Relief", "Höhenlinien einer ruhigen Landschaft."),
+                          (2, "Aurora", "Polarlicht über dem Horizont.")]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Text("Ambient").font(.system(size: 26, weight: .semibold))
+            HStack(alignment: .top, spacing: 24) {
+                DeckPreview(model: model, page: 4, selectable: false)
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(scenes, id: \.0) { s in
+                        Button { model.scene = s.0 } label: {
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(s.1).font(.system(size: 14, weight: .medium))
+                                    Text(s.2).font(.system(size: 11)).foregroundStyle(Ink.dim)
+                                }
+                                Spacer()
+                                if model.scene == s.0 { Image(systemName: "checkmark.circle.fill").foregroundStyle(Ink.amber) }
+                            }
+                            .padding(12)
+                            .background(model.scene == s.0 ? Ink.raise : Ink.panel, in: RoundedRectangle(cornerRadius: Ink.medium, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Ink.medium, style: .continuous).strokeBorder(model.scene == s.0 ? Ink.amber.opacity(0.6) : Ink.line))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    Picker("Ambient nach", selection: $model.saverSeconds) {
+                        Text("30 s").tag(30); Text("1 min").tag(60); Text("2 min").tag(120); Text("5 min").tag(300); Text("Nie").tag(0)
+                    }
+                    Toggle("Bewegung reduzieren", isOn: $model.reduceMotion)
+                    HStack {
+                        Button("Speichern") { model.save() }.disabled(!model.dirty).keyboardShortcut("s")
+                        Button("Auf dem Deck zeigen") { if model.dirty { model.save() }; model.show(4) }
+                    }
+                    Text("Auf dem Deck weckt die erste Berührung nur das Display.").font(.system(size: 11)).foregroundStyle(Ink.dim)
+                }.frame(maxWidth: 340)
+            }
+        }
+    }
+}
+
+// MARK: state
+
+struct StatePane: View {
+    @ObservedObject var model: DeskModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Zustand").font(.system(size: 26, weight: .semibold))
+            HStack(alignment: .top, spacing: 16) {
+                card("Board", model.status?.online == true ? "verbunden" : "nicht verbunden",
+                     model.status?.board.map { $0.contains("DECK 3") ? "Firmware v3" : $0 } ?? "Kabel und Hostdienst prüfen",
+                     model.status?.online == true ? Ink.jade : Ink.coral)
+                let s = model.status?.lastSwitch
+                card("Letzter Wechsel", s.map { $0.ok ? "\($0.ms ?? 0) ms" : "fehlgeschlagen" } ?? "–",
+                     s.map { ($0.ok ? ($0.title ?? "") : ($0.detail ?? "")).replacingOccurrences(of: #"\s*\(via [^)]*\)$"#, with: "", options: .regularExpression) } ?? "",
+                     s.map { $0.ok ? Ink.jade : Ink.coral } ?? Ink.dim)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Eyebrow("Berechtigungen")
+                let known = model.permissions.contains("ax=")
+                let ax: Bool? = known ? model.permissions.contains("ax=1") : nil
+                // -600: Terminal is not running, so macOS cannot answer yet
+                let term: Bool? = !known || model.permissions.contains("terminal=-600") ? nil : model.permissions.contains("terminal=0")
+                row("Bedienungshilfen", ax, "Ohne sie holt macOS Apps von einem Hintergrunddienst nur manchmal nach vorn.",
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                row("Automation › Terminal", term, term == nil && known ? "Terminal läuft gerade nicht; macOS fragt beim ersten Tab-Wechsel." : "Nötig, um den richtigen Terminal-Tab auszuwählen.",
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")
                 HStack {
-                    Text("\(number)")
-                        .font(.caption.weight(.bold).monospacedDigit())
-                        .foregroundStyle(isSelected ? Palette.bg : Palette.text)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(isSelected ? Palette.amber : Palette.line))
-                    Spacer()
-                    Image(systemName: usesFallback ? "gearshape" : "command")
-                        .foregroundStyle(usesFallback ? Palette.muted : Palette.amber)
+                    Button("Erneut prüfen") { model.checkPermissions() }
+                    Button("Berechtigungen anfragen") { model.requestPermissions() }
                 }
-                Spacer(minLength: 0)
-                Text(title.isEmpty ? "Ohne Beschriftung" : title)
-                    .font(.headline)
-                    .foregroundStyle(title.isEmpty ? Palette.muted : Palette.text)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(2)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.tile))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isSelected ? Palette.amber : Palette.line, lineWidth: isSelected ? 2 : 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }.panel()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Taste \(number): \(title.isEmpty ? "Ohne Beschriftung" : title), \(detail)")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func card(_ title: String, _ value: String, _ detail: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Eyebrow(title)
+            Text(value).font(.system(size: 22, weight: .medium)).foregroundStyle(color)
+            Text(detail).font(.system(size: 12)).foregroundStyle(Ink.dim).lineLimit(2)
+        }.frame(maxWidth: .infinity, alignment: .leading).panel()
+    }
+
+    private func row(_ name: String, _ ok: Bool?, _ why: String, _ url: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: ok == true ? "checkmark.circle.fill" : ok == false ? "exclamationmark.circle.fill" : "questionmark.circle")
+                .foregroundStyle(ok == true ? Ink.jade : ok == false ? Ink.amber : Ink.dim)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 13, weight: .medium))
+                Text(why).font(.system(size: 11)).foregroundStyle(Ink.dim)
+            }
+            Spacer()
+            if ok == false { Button("Öffnen") { NSWorkspace.shared.open(URL(string: url)!) } }
+        }
     }
 }
