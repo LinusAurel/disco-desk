@@ -17,6 +17,11 @@ enum Ink {
     static let coral = Color(hex: 0xFF7A66)
     static let hues: [Color] = [0x6FB7FF, 0x5ED6B0, 0xC9A0FF, 0xFF9E7A, 0xE8D36A, 0x7FDCEB, 0xF28DB2, 0xA8C97A].map { Color(hex: $0) }
 
+    /// Inter, as on the board; falls back to the system face if it is missing.
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom("Inter", size: size).weight(weight)
+    }
+
     static let small: CGFloat = 6
     static let medium: CGFloat = 12
     static let large: CGFloat = 18
@@ -55,11 +60,12 @@ extension View {
     func panel(_ radius: CGFloat = Ink.large) -> some View { modifier(Panel(radius: radius)) }
 }
 
-struct Eyebrow: View {
+/// A plain section heading in sentence case; the deck uses the same face.
+struct SectionHeading: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(1.2).foregroundStyle(Ink.dim)
+        Text(text).font(Ink.font(15, .semibold)).foregroundStyle(Ink.text)
     }
 }
 
@@ -69,7 +75,7 @@ struct Pill: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 7, height: 7)
-            Text(text).font(.system(size: 12, weight: .medium))
+            Text(text).font(Ink.font(12, .medium))
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(color.opacity(0.12), in: Capsule())
