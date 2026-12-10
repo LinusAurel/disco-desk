@@ -60,8 +60,8 @@ class ProbeLink:
             self.target.write32(BASE + 4, len(line))
             self.target.flush()
 
-    def readline(self):
-        deadline = time.monotonic() + 0.12
+    def readline(self, wait=0.12):
+        deadline = time.monotonic() + wait
         while b"\n" not in self.buffer:
             head = self.target.read32(BASE + 8)
             pending = (head - self.cursor) & 0xFFFFFFFF

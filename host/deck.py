@@ -626,7 +626,13 @@ class Deck:
             self.link.write(data + b"\n")
 
     def readline(self):
-        raw = self.link.readline()
+        # while a switch is in flight, come back quickly to deliver its result
+        quick = self.busy.locked() or not self.results.empty()
+        raw = (
+            self.link.readline(0.01)
+            if quick and self.link.kind == "probe"
+            else self.link.readline()
+        )
         return raw.decode(errors="replace").strip() if raw else ""
 
     def token_for(self, bank, slot, tile):
@@ -756,6 +762,7 @@ class Deck:
         )
 
     def tap(self, token):
+        received = time.monotonic()
         action = self.targets.get(token)
         if not action:
             self.results.put(
@@ -790,6 +797,7 @@ class Deck:
                     and action.get("session")
                 ):
                     action.update(kind="resume", target=action["session"])
+                result["received"] = received
                 self.results.put((token, result))
 
         threading.Thread(target=work, daemon=True).start()
@@ -805,6 +813,10 @@ class Deck:
             short = clean(result.get("title", "Fehlgeschlagen"), 30)
             detail = clean(result.get("detail", ""), 47)
         self.send(f"R|{token}|{int(ok)}|{short}|{detail}")
+        # board TAP read to R written: what the hand waits for, minus the link hops
+        host_ms = int(
+            (time.monotonic() - result.get("received", time.monotonic())) * 1000
+        )
         ms = int(result.get("total", result.get("ms", 0)))
         if ok:
             self.send(f"L|{ms}")
@@ -814,13 +826,15 @@ class Deck:
             "code": result.get("code"),
             "ms": ms,
             "agentMs": result.get("ms"),
+            "hostMs": host_ms,
             "front": result.get("front"),
             "at": time.time(),
             "detail": result.get("detail", ""),
         }
         self.state["lastSwitch"] = self.last_switch
         self.save_state()
-        log(f"tap {token} -> {result.get('code')} {ms}ms {title}")
+        log(f"tap {token} -> {result.get('code')} {ms}ms host {host_ms}ms {title}")
+        self.write_status()
 
     def write_status(self):
         status = {
