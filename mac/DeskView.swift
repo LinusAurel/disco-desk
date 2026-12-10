@@ -152,14 +152,21 @@ struct DeskView: View {
 struct Sidebar: View {
     @ObservedObject var model: DeskModel
 
+    private func key(lit: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+            .fill(lit ? Color(hex: 0xE8541E) : Ink.text.opacity(0.16))
+            .frame(width: 11.5, height: 11.5)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.primary).frame(width: 26, height: 26)
-                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Ink.braun ? Color(hex: 0x1A1816) : Ink.ground.opacity(0.85)).frame(width: 13, height: 9)
+                // the app icon in small: four keys, the first one lit
+                Grid(horizontalSpacing: 3, verticalSpacing: 3) {
+                    GridRow { key(lit: true); key(lit: false) }
+                    GridRow { key(lit: false); key(lit: false) }
                 }
-                .glow(Ink.amber2.opacity(0.45), radius: 8)
+                .frame(width: 26, height: 26)
                 Text("Disco Desk").font(Ink.font(16, 640, width: 110))
             }
             .padding(.horizontal, 10).padding(.bottom, 22).padding(.top, 4)
