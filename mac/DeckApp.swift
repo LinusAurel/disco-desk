@@ -4,6 +4,7 @@ import SwiftUI
 
 @main enum Entry {
     static func main() {
+        signal(SIGPIPE, SIG_IGN) // a socket peer that hangs up must not kill the process
         if CommandLine.arguments.contains("--agent") { AgentServer().run() }
         if CommandLine.arguments.contains("--register") { exit(Services.register() ? 0 : 1) }
         // --host PROGRAM ARGS: the launch agent starts the Python host through the app, so macOS
@@ -88,6 +89,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         Presence.apply(.current)
+        // also when the change comes from the menu bar icon while no window is open
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Presence.apply(.current) }
+        }
         // Finder, Dock and Spotlight reach the background agent first; it asks the open app to show itself.
         DistributedNotificationCenter.default().addObserver(forName: Self.showRequest, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
@@ -113,7 +118,6 @@ struct DiscoDeskApp: App {
             DeskView(model: model)
                 .frame(minWidth: 1040, minHeight: 680)
                 .modifier(KeepOpener())
-                .onChange(of: presence) { _, p in Presence.apply(Presence(rawValue: p) ?? .dock) }
         }
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
