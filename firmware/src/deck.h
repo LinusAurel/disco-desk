@@ -3,7 +3,7 @@
 #define DECK_H
 #include <stdint.h>
 
-enum { PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_REST, PAGE_AMBIENT };
+enum { PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_AMBIENT, PAGE_COUNT };
 enum { FB_NONE, FB_PENDING, FB_OK, FB_ERR, FB_OFFLINE };
 enum { F_READY, F_RUNNING, F_PAUSED, F_DONE };
 enum { ICON_TERMINAL, ICON_DESKTOP, ICON_CODEX, ICON_APP, ICON_SHORTCUT, ICON_LINK, ICON_EMPTY };
@@ -34,6 +34,8 @@ typedef struct {
     char last_at[6], last_title[32]; /* last verified switch, as the deck saw it */
     /* focus block, all in seconds */
     int f_state, f_break, f_total, f_left, f_minutes, f_hold, f_blocks, f_end_known;
+    int f_today, f_last; /* focused seconds today; minutes of the block that just ended */
+    uint32_t scene_at;   /* when the scene last changed on the deck, to name it briefly */
     char f_end[6];
     /* animation: ms clock, transition start and kind (0 none, 1 to ambient, 2 wake) */
     uint32_t ms, trans_start;
