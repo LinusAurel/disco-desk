@@ -84,6 +84,8 @@ static uint32_t deadline, last_input, last_frame, press_time;
 static int session_bank = 1;
 static uint32_t freeze_until; /* holds the displayed frame still while the host reads it */
 #include "graphics.inc"
+/* SDRAM after the two frame buffers holds the cached backdrop */
+#define UI_BACKDROP ((uint32_t *)(LCD_FB_START_ADDRESS + 2 * FRAME_BYTES))
 #include "visual.inc"
 
 /* paint cost and frame pacing, read with METRICS */
@@ -113,9 +115,9 @@ static void present(uint32_t now) {
 
 /* ---- focus: the board is the clock while powered ----------------------- */
 static void focus_report(void) {
-    char msg[64];
-    snprintf(msg, sizeof msg, "FOCUS|%d|%d|%d|%d|%d|%d\n", D.f_state, D.f_break, D.f_total, D.f_left, D.f_blocks,
-             D.f_minutes);
+    char msg[80];
+    snprintf(msg, sizeof msg, "FOCUS|%d|%d|%d|%d|%d|%d|%d\n", D.f_state, D.f_break, D.f_total, D.f_left, D.f_blocks,
+             D.f_minutes, D.f_today);
     send_line(msg);
 }
 static void focus_end_text(void) {
@@ -149,8 +151,11 @@ static void focus_resume(uint32_t now) {
     focus_report();
 }
 static void focus_finish(void) {
-    if (!D.f_break)
+    if (!D.f_break) {
         D.f_blocks++;
+        D.f_today += D.f_total - D.f_left;
+        D.f_last = (D.f_total - D.f_left + 30) / 60;
+    }
     D.f_state = F_DONE;
     D.f_left = 0;
     D.f_hold = 0;
@@ -172,6 +177,8 @@ static void focus_tick(uint32_t now) {
             D.f_break = 0;
             D.f_state = F_READY;
             focus_report();
+        } else {
+            focus_start(now, 1);
         }
         if (D.page == PAGE_AMBIENT)
             D.trans = 2, D.trans_start = now;
@@ -210,6 +217,8 @@ static void go(int page, uint32_t now) {
         request_bank(0);
     if (page == PAGE_SESSIONS && D.bank != session_bank)
         request_bank(session_bank);
+    if (page == PAGE_FOCUS && D.bank != 0)
+        request_bank(0); /* the focus page counts and offers what waits on the start page */
     dirty = 1;
 }
 static void toast(const char *s, uint32_t now) {
@@ -217,27 +226,7 @@ static void toast(const char *s, uint32_t now) {
     D.toast_until = now + 5000;
 }
 
-static int tile_at(int x, int y) {
-    for (int i = 0; i < 4; i++) {
-        int tx, ty;
-        tile_rect(i, &tx, &ty);
-        /* generous: the gutters belong to the nearest tile */
-        if (x >= tx - GAP / 2 && x < tx + TILE_W + GAP / 2 && y >= ty - GAP / 2 && y < ty + TILE_H + GAP / 2)
-            return i;
-    }
-    return -1;
-}
-static int hit(int x, int y) {
-    if (y >= NAV_Y)
-        return 10 + (x / 120 > 3 ? 3 : x / 120);
-    if (D.page == PAGE_START || D.page == PAGE_SESSIONS)
-        return y >= HEAD ? tile_at(x, y) : -1;
-    if (D.page == PAGE_FOCUS && y >= 166)
-        return x < ((D.f_state == F_RUNNING || D.f_state == F_PAUSED) ? FOCUS_SPLIT : W / 2) ? 20 : 21;
-    if (D.page == PAGE_REST && y >= 108)
-        return 30;
-    return -1;
-}
+static int hit(int x, int y) { return ui_hit(x, y); }
 
 static void tap_tile(int i, uint32_t now) {
     Tile *t = &D.tiles[i];
@@ -263,37 +252,42 @@ static void tap_tile(int i, uint32_t now) {
     send_line(msg);
 }
 
+static void end_break(void) {
+    D.f_break = 0;
+    D.f_state = F_READY;
+    D.f_left = 0;
+    focus_report();
+}
 static void press_focus(int id, uint32_t now) {
-    if (id == 20) {
+    if (id >= ID_LENGTH && id < ID_LENGTH + 4) {
+        D.f_minutes = lengths[id - ID_LENGTH];
+        focus_start(now, 0);
+    } else if (id == ID_PAUSE) {
         if (D.f_state == F_RUNNING)
             focus_pause(now);
         else if (D.f_state == F_PAUSED)
             focus_resume(now);
-        else
-            focus_start(now, 0);
-    } else if (D.f_state == F_DONE) {
-        if (!D.f_break)
-            focus_start(now, 1);
-        else {
-            D.f_break = 0;
-            D.f_state = F_READY;
-            focus_report();
-        }
-    } else if (D.f_state == F_READY) {
-        static const int steps[4] = {15, 25, 45, 50};
-        int k = 0;
-        while (k < 4 && steps[k] != D.f_minutes)
-            k++;
-        D.f_minutes = steps[(k + 1) % 4];
-        focus_report();
+    } else if (id == ID_NEXT) {
+        D.f_break = 0;
+        focus_start(now, 0);
+    } else if (id == ID_ENDBREAK) {
+        end_break();
     }
+}
+static void set_scene(int scene, uint32_t now) {
+    D.scene = (scene + AMB_SCENES) % AMB_SCENES;
+    D.scene_at = now ? now : 1;
+    char msg[16];
+    snprintf(msg, sizeof msg, "SCENE|%d\n", D.scene);
+    send_line(msg);
 }
 
 static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
     int dx = ex - sx, dy = ey - sy;
-    if (abs(dx) > 50 && abs(dx) > abs(dy) * 2 && D.page != PAGE_AMBIENT) {
+    if (abs(dx) > 50 && abs(dx) > abs(dy) * 2) {
         int p = D.page + (dx < 0 ? 1 : -1);
-        go(p < 0 ? PAGE_REST : p > PAGE_REST ? PAGE_START : p, now);
+        if (p >= 0 && p < PAGE_COUNT)
+            go(p, now);
         return;
     }
     if (D.page == PAGE_SESSIONS && abs(dy) > 40 && abs(dy) > abs(dx) * 2 && D.session_pages > 1) {
@@ -303,14 +297,14 @@ static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
     }
     if (id < 0 || hit(ex, ey) != id)
         return; /* finger slid off: no action */
-    if (id >= 10 && id <= 13)
-        go(id - 10, now);
+    if (id >= ID_DOT && id < ID_DOT + PAGE_COUNT)
+        go(id - ID_DOT, now);
     else if (id < 4)
         tap_tile(id, now);
-    else if (id == 20 || (id == 21 && D.f_state != F_RUNNING && D.f_state != F_PAUSED))
+    else if (id == ID_WAITING || id == ID_WAITING + 1)
+        tap_tile(break_wait[id - ID_WAITING], now);
+    else if (id != ID_FINISH)
         press_focus(id, now);
-    else if (id == 30)
-        go(PAGE_AMBIENT, now);
 }
 
 /* ---- touch: one path for the panel and for SIM injection --------------- */
@@ -328,11 +322,7 @@ static void touch_event(int down, int x, int y, uint32_t now) {
             touch_count++;
             t_wake = D.page == PAGE_AMBIENT;
             if (t_wake) {
-                /* the first touch only wakes */
-                D.page = before_ambient;
-                D.trans = 2;
-                D.trans_start = now;
-                D.pressed = -1;
+                D.pressed = -1; /* decided on release: a swipe changes the scene, a tap wakes */
             } else {
                 D.pressed = hit(x, y);
             }
@@ -347,8 +337,15 @@ static void touch_event(int down, int x, int y, uint32_t now) {
         D.pressed = -1;
         D.f_hold = 0;
         last_input = now;
-        if (!t_wake)
+        if (!t_wake) {
             release(id, t_sx, t_sy, t_ex, t_ey, now);
+        } else if (abs(t_ex - t_sx) > 50 && abs(t_ex - t_sx) > abs(t_ey - t_sy) * 2) {
+            set_scene(D.scene + (t_ex < t_sx ? 1 : -1), now);
+        } else {
+            D.page = before_ambient == PAGE_AMBIENT ? PAGE_START : before_ambient;
+            D.trans = 2;
+            D.trans_start = now;
+        }
         dirty = 1;
     }
 }
@@ -461,6 +458,8 @@ static void process(char *line) {
         if (strcmp(D.clock, clock) || !D.online)
             dirty = 1;
         memcpy(D.clock, clock, 6);
+        if (D.date[0] && strcmp(D.date, date))
+            D.f_today = 0; /* a new day */
         copy(D.date, sizeof D.date, date);
         int p = atoi(pages);
         D.session_pages = p < 1 ? 1 : p > 8 ? 8 : p;
@@ -558,7 +557,7 @@ static void process(char *line) {
         if (!a || !b || !sc || !mo || !rev || strlen(rev) > 40)
             return;
         int minutes = atoi(a), seconds = atoi(b), scene = atoi(sc);
-        if (minutes < 5 || minutes > 120 || seconds < 0 || seconds > 3600 || scene < 0 || scene > 3)
+        if (minutes < 5 || minutes > 120 || seconds < 0 || seconds > 3600 || scene < 0 || scene >= AMB_SCENES)
             return;
         preferred_minutes = minutes;
         if (D.f_state == F_READY && D.f_minutes != minutes)
@@ -574,7 +573,7 @@ static void process(char *line) {
     }
     if (!strcmp(type, "G")) { /* G|page */
         char *v = field(&save);
-        if (v && *v >= '0' && *v <= '4') {
+        if (v && *v >= '0' && *v < '0' + PAGE_COUNT) {
             go(*v - '0', now);
             last_input = now;
         }
@@ -607,8 +606,8 @@ static void process(char *line) {
 static int animating(uint32_t now) {
     if (D.trans)
         return 1;
-    if (D.page == PAGE_AMBIENT || D.page == PAGE_REST)
-        return !D.reduce_motion || D.page == PAGE_AMBIENT;
+    if (D.page == PAGE_AMBIENT)
+        return 1;
     if (D.pressed == 21 && (D.f_state == F_RUNNING || D.f_state == F_PAUSED))
         return 1;
     if (D.page == PAGE_START || D.page == PAGE_SESSIONS) {
@@ -625,6 +624,10 @@ static int animating(uint32_t now) {
     }
     if (D.page == PAGE_FOCUS && D.f_state == F_RUNNING)
         return 1;
+    if (D.page == PAGE_FOCUS)
+        for (int i = 0; i < 4; i++)
+            if (D.fb[i].phase != FB_NONE && now - D.fb[i].since < 6200)
+                return 1;
     return 0;
 }
 
@@ -651,7 +654,12 @@ static void tick(uint32_t now) {
         int h = (int)(now - press_time);
         D.f_hold = h > 1000 ? 1000 : h;
         if (h >= 1000) {
+            int was_break = D.f_break;
             focus_finish();
+            if (was_break)
+                end_break();
+            else
+                focus_start(now, 1);
             D.pressed = -1;
         }
     }
