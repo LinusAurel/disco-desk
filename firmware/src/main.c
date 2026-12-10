@@ -695,8 +695,30 @@ static void deck_init(void) {
     last_input = HAL_GetTick();
 }
 
+/* SDRAM defaults to device memory: uncached and strictly ordered. The frame buffers become normal
+   write-through memory, so drawing reads hit the cache while the LTDC and the ST-LINK mailbox
+   above them (outside this region) still see every write. */
+static void mpu_init(void) {
+    MPU_Region_InitTypeDef r = {0};
+    HAL_MPU_Disable();
+    r.Enable = MPU_REGION_ENABLE;
+    r.Number = MPU_REGION_NUMBER0;
+    r.BaseAddress = 0xC0000000u;
+    r.Size = MPU_REGION_SIZE_2MB;
+    r.AccessPermission = MPU_REGION_FULL_ACCESS;
+    r.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
+    r.IsCacheable = MPU_ACCESS_CACHEABLE;
+    r.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+    r.TypeExtField = MPU_TEX_LEVEL0;
+    r.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
+    HAL_MPU_ConfigRegion(&r);
+    HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
+}
+
 int main(void) {
+    mpu_init();
     SCB_EnableICache();
+    SCB_EnableDCache();
     HAL_Init();
     clock_init();
     HAL_DBGMCU_EnableDBGSleepMode();
