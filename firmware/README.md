@@ -51,3 +51,17 @@ Der Hostdienst prüft alle 5 Minuten, ob beide Kurzbefehle existieren, und melde
 Die aktuelle Firmware ist `firmware/disco-desk.bin`. Frühere Stände: `firmware/recovery/deck-v1.bin`, `firmware/recovery/deck-v2.bin` und das ursprüngliche Flash-Abbild `firmware/recovery/original-internal-flash.bin`. Vor dem Flashen den Hostdienst stoppen (`launchctl bootout gui/$(id -u)/de.disco-desk.host`), dann `st-flash --connect-under-reset --reset write DATEI 0x08000000`, danach den Dienst wieder laden (`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/de.disco-desk.host.plist`). Flashen ändert keine Einstellungen; die liegen auf dem Mac.
 
 Die Schrift ist Mona Sans unter der SIL Open Font License (`firmware/tools/fonts/`): Text in normaler Breite, Ziffern im breitesten, leichtesten Schnitt. Die Glyphen sind eingecheckt und lassen sich mit `uv run --with pillow python firmware/tools/make_font.py` neu erzeugen.
+
+## Protokoll und Tests
+
+Die Zeilen zwischen Mac und Deck und das Testwerkzeug `host/deckctl.py` stehen in [PROTOCOL.md](PROTOCOL.md). Flashen: Hostdienst stoppen, `st-info --serial` muss `SERIENNUMMER` zeigen, flashen, Dienst wieder laden, nach etwa 8 s mit `PING` prüfen.
+
+## Offen
+
+- Kurzbefehle „Disco Desk Fokus an“ und „Disco Desk Fokus aus“ anlegen (Einrichtungshilfe unter „Fokus“ in der App).
+- Echte Wechseltests mit Bambu Studio (nie beenden, ungesicherte Arbeit) und Claude Code im Terminal, Aufnahme, Schlafen und Aufwachen, Anmeldeobjekte prüfen.
+- Entsperren des Decks beim Anmelden am Mac ist eingebaut, aber noch nicht beobachtet.
+- Silbentrennung trennt manchmal unschön („Produktentscheidun-gen“).
+- Braun-Pausenskala: Zeiger am Anfang wirkt klobig.
+- Branch `feat/deck-design-calm` ist noch nicht in `main` gemergt.
+
