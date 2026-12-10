@@ -5,6 +5,8 @@ Disco Desk agent (which owns the macOS permissions and verifies the switch) and 
 """
 
 import argparse
+import ctypes
+import ctypes.util
 import datetime as dt
 import json
 import math
@@ -784,6 +786,45 @@ class Model:
         return tiles + [self.tile({})] * (4 - len(tiles))
 
 
+# ---- screen lock ---------------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def _cg():
+    cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
+    cf = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
+    cg.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_char_p,
+        ctypes.c_uint32,
+    ]
+    cf.CFDictionaryGetValue.restype = ctypes.c_void_p
+    cf.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    cf.CFBooleanGetValue.restype = ctypes.c_bool
+    cf.CFBooleanGetValue.argtypes = [ctypes.c_void_p]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    key = cf.CFStringCreateWithCString(None, b"CGSSessionScreenIsLocked", 0x08000100)
+    return cg, cf, key
+
+
+def mac_screen_locked():
+    """True while the login window covers the session, None if it cannot be read."""
+    try:
+        cg, cf, key = _cg()
+        info = cg.CGSessionCopyCurrentDictionary()
+        if not info:
+            return None
+        try:
+            value = cf.CFDictionaryGetValue(info, key)
+            return bool(value) and cf.CFBooleanGetValue(value)
+        finally:
+            cf.CFRelease(info)
+    except (OSError, AttributeError):
+        return None
+
+
 # ---- agent -----------------------------------------------------------------
 
 
@@ -857,6 +898,7 @@ class Deck:
         self.dnd = FocusMode()
         self.theme_line = ""
         self.look = None
+        self.locked = None
         self.dnd.active = bool(self.state.get("dndActive"))  # survives a host restart
         self.dnd.refresh()
 
@@ -983,6 +1025,16 @@ class Deck:
         self.state["focus"] = f
         self.save_state()
         self.dnd_tick()
+
+    def push_lock(self, force=False):
+        """The deck locks to the clock while the Mac screen is locked."""
+        locked = mac_screen_locked()
+        if locked is None:
+            return
+        if force or locked != self.locked:
+            self.locked = locked
+            self.send(f"LOCK|{int(locked)}")
+            log(f"deck {'locked' if locked else 'unlocked'} with the Mac")
 
     def push_theme(self, force=False):
         look = appearance(self.config)
@@ -1222,6 +1274,7 @@ class Deck:
                 self.handle(line)
         self.push_config()
         self.push_theme(force=True)
+        self.push_lock(force=True)
         self.push_status()
         self.bank = 0
         self.push_tiles(force=True)
@@ -1338,7 +1391,7 @@ class Deck:
 
     def session_loop(self):
         self.greet()
-        last_refresh = last_status = 0
+        last_refresh = last_status = last_lock = 0
         while True:
             now = time.monotonic()
             line = self.readline()
@@ -1352,6 +1405,9 @@ class Deck:
                     box.put(self.control(cmd))
                 except (ValueError, KeyError, TypeError) as error:
                     box.put({"ok": False, "error": str(error)})
+            if now - last_lock > 0.5:
+                last_lock = now
+                self.push_lock()
             if now - last_status > 2:
                 last_status = now
                 self.push_status()
