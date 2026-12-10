@@ -27,11 +27,22 @@ Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbin
 
 Einstellungen und Status liegen in `~/Library/Application Support/DiscoDesk/` (`deck.json`, `status.json`, `host-state.json`). Unbekannte Schlüssel in `deck.json` bleiben erhalten.
 
+## Nicht stören während des Fokusblocks
+
+Der Hostdienst schaltet „Nicht stören“ ein, sobald ein Fokusblock läuft (Pause und Kurze Pause zählen nicht), und wieder aus, wenn der Block pausiert, endet oder zurückgesetzt wird. Er schaltet nur aus, was er selbst eingeschaltet hat; ein von dir von Hand gesetzter Fokus bleibt unberührt. Dafür braucht er zwei Kurzbefehle, einmalig anlegen:
+
+1. Kurzbefehle-App öffnen, ⌘N für einen neuen Kurzbefehl.
+2. Namen exakt `Disco Desk Fokus an` vergeben, Aktion „Fokus festlegen“ hinzufügen und auf „Nicht stören“ · „Einschalten“ · „Bis zum Ausschalten“ stellen.
+3. Zweiten Kurzbefehl `Disco Desk Fokus aus` mit derselben Aktion anlegen, aber „Ausschalten“.
+4. Prüfen: `shortcuts run "Disco Desk Fokus an"` und `shortcuts run "Disco Desk Fokus aus"` im Terminal. macOS fragt beim ersten Lauf evtl. nach einer Freigabe.
+
+Der Hostdienst prüft alle 5 Minuten, ob beide Kurzbefehle existieren, und meldet es in `status.json` unter `dnd` (`enabled`, `shortcuts`: `ok`/`missing`, `active`, `last_error`). Abschalten: `"focusDnd": false` in `deck.json` (Standard `true`).
+
 ## Build, Installation, Wiederherstellung
 
 - Firmware: `uvx --from platformio==6.1.18 pio run -d firmware`. Bildschirmansichten ohne Hardware: `cc -O2 -Isrc tools/render.c -o render && ./render OUT` (im Ordner `firmware`).
 - Mac-App: `mac/install-dev.sh` baut, signiert mit der lokalen Identität „Disco Desk Local“ (damit macOS die Berechtigungen über Neubauten hinweg behält) und startet den Agenten neu. `mac/build.sh` baut ohne Installation.
-- Hostdienst: Python-Abhängigkeiten in `host/requirements.txt`; Neustart mit `launchctl kickstart -k gui/$(id -u)/de.disco-desk.host`.
+- Hostdienst: Python-Abhängigkeiten in `host/requirements.txt` (`pyphen` liefert die Silbentrennung der Kachelnamen; fehlt es, bleiben Titel ungetrennt), installieren mit `uv pip install --python "$HOME/Library/Application Support/DiscoDesk/env/bin/python" -r host/requirements.txt`; Neustart mit `launchctl kickstart -k gui/$(id -u)/de.disco-desk.host`.
 
 Die aktuelle Firmware ist `firmware/disco-desk.bin`. Frühere Stände: `firmware/recovery/deck-v1.bin`, `firmware/recovery/deck-v2.bin` und das ursprüngliche Flash-Abbild `firmware/recovery/original-internal-flash.bin`. Vor dem Flashen den Hostdienst stoppen (`launchctl bootout gui/$(id -u)/de.disco-desk.host`), dann `st-flash --connect-under-reset --reset write DATEI 0x08000000`, danach den Dienst wieder laden (`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/de.disco-desk.host.plist`). Flashen ändert keine Einstellungen; die liegen auf dem Mac.
 
