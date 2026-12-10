@@ -351,7 +351,7 @@ static void amb_glow_row(int i, int y, unsigned c, int a, int off) { /* a 0..256
         for (int k = 0; k <= 60; k++) {
             int x = k * 8 - off;
             x = x < 0 ? 0 : x > 479 ? 479 : x;
-            int w = amb_gl[i].gx[x] * wy >> 16;
+            int w = (int)((long long)amb_gl[i].gx[x] * wy >> 16);
             if (w) {
                 amb_kn[k][0] += cr * w >> 8;
                 amb_kn[k][1] += cg * w >> 8;
@@ -1001,7 +1001,7 @@ static void amb_sternbahnen(uint32_t ms) {
         int m = amb_rnd(u, 11), r = 28 * 256 + (int)((long long)560 * 256 * amb_isqrt((unsigned)amb_rnd(u, 12) << 16) >> 16);
         int a0 = amb_rnd(u, 13) + spin, len = AMB_F(0.028) + (3932 * amb_rnd(u, 14) >> 16), hue = amb_rnd(u, 15);
         unsigned c = hue < 3277 ? AMB_CORAL : hue < 5898 ? AMB_AMBER : hue < 16384 ? 0xA8E8FFu : 0xD6D0FFu;
-        int m3 = (int)((long long)m * m >> 16) * m >> 16, peak = 34 + (170 * m3 >> 16);
+        int m3 = (int)(((long long)m * m >> 16) * m >> 16), peak = 34 + (170 * m3 >> 16);
         if (hue < 5898)
             peak = peak * 3 / 2 + 30;
         int n = (r >> 8) * len / 62584 + 2; /* about one segment per 6 px of arc */
@@ -1388,7 +1388,7 @@ static void amb_glut(uint32_t ms) {
         int ur = (int)((uint64_t)(tt % P) * 65536 / P);
         if (ur > 36045)
             continue;
-        int u = ur * 65536 / 36045, x0 = 240 * 256 + (amb_rnd(c, (unsigned)i + 40) * 140 >> 8),
+        int u = (int)((long long)ur * 65536 / 36045), x0 = 240 * 256 + (amb_rnd(c, (unsigned)i + 40) * 140 >> 8),
             dir = amb_rnd(c, (unsigned)i + 50) - 32768;
         int bb = (int)((long long)(65536 - u) * (65536 - u) >> 24), px = 0, py = 0; /* Q8 */
         for (int k = 0; k <= 3; k++) {
