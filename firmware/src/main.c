@@ -79,6 +79,7 @@ static void send_line(const char *s) {
 #define FRAME_BYTES (W * H * 4)
 static uint32_t *surface;
 static unsigned front, frames;
+static int deck_locked;
 static int dirty = 1, saver_seconds = 120, preferred_minutes = 25, before_ambient;
 static uint32_t deadline, last_input, last_frame, press_time;
 static int session_bank = 1;
@@ -347,6 +348,8 @@ static void touch_event(int down, int x, int y, uint32_t now) {
         last_input = now;
         if (!t_wake) {
             release(id, t_sx, t_sy, t_ex, t_ey, now);
+        } else if (deck_locked) {
+            /* locked: the clock stays, nothing behind it can be reached from the deck */
         } else if (abs(t_ex - t_sx) > 50 && abs(t_ex - t_sx) > abs(t_ey - t_sy) * 2) {
             if (D.theme == THEME_BRAUN)
                 set_face(D.face + (t_ex < t_sx ? 1 : -1));
@@ -633,9 +636,21 @@ static void process(char *line) {
         dirty = 1;
         return;
     }
+    if (!strcmp(type, "LOCK")) { /* LOCK|1 shows the clock and keeps it until LOCK|0 */
+        char *v = field(&save);
+        if (v && (*v == '0' || *v == '1') && !v[1]) {
+            deck_locked = *v == '1';
+            if (deck_locked) {
+                display_set(1);
+                go(PAGE_AMBIENT, now);
+            }
+            dirty = 1;
+        }
+        return;
+    }
     if (!strcmp(type, "G")) { /* G|page */
         char *v = field(&save);
-        if (v && *v >= '0' && *v < '0' + PAGE_COUNT) {
+        if (v && *v >= '0' && *v < '0' + PAGE_COUNT && !deck_locked) {
             go(*v - '0', now);
             last_input = now;
         }

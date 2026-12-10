@@ -1250,6 +1250,7 @@ class Deck:
             "C",
             "MSG",
             "DISPLAY",
+            "LOCK",
         }:
             self.reply = ""
             self.send(cmd["line"])
