@@ -1,9 +1,11 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 @main enum Entry {
     static func main() {
         if CommandLine.arguments.contains("--agent") { AgentServer().run() }
+        if CommandLine.arguments.contains("--register") { exit(Services.register() ? 0 : 1) }
         // --host PROGRAM ARGS: the launch agent starts the Python host through the app, so macOS
         // lists it under Disco Desk in Login Items instead of as a separate entry.
         if let i = CommandLine.arguments.firstIndex(of: "--host"), CommandLine.arguments.count > i + 1 {
@@ -19,6 +21,32 @@ import SwiftUI
             return
         }
         DiscoDeskApp.main()
+    }
+}
+
+/// The window helper and the Python host, as launch agents inside the bundle (Contents/Library/LaunchAgents).
+enum Services {
+    static let plists = ["de.disco-desk.agent.plist", "de.disco-desk.host.plist"]
+
+    /// Registers both with macOS; prints each status. False if one needs approval or failed.
+    static func register() -> Bool {
+        var ok = true
+        for name in plists {
+            let service = SMAppService.agent(plistName: name)
+            do {
+                // re-register so macOS reads the freshly built plist and loads the job now
+                if service.status == .enabled { try? service.unregister() }
+                try service.register()
+            } catch {
+                print("\(name): \(error.localizedDescription)")
+                ok = false
+            }
+            let state = ["notRegistered", "enabled", "requiresApproval", "notFound"][min(service.status.rawValue, 3)]
+            print("\(name): \(state)")
+            if service.status != .enabled { ok = false }
+        }
+        if !ok { print("Systemeinstellungen > Allgemein > Anmeldeobjekte: Disco Desk erlauben.") }
+        return ok
     }
 }
 
