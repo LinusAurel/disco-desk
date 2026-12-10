@@ -360,10 +360,29 @@ static void touch_event(int down, int x, int y, uint32_t now) {
         dirty = 1;
     }
 }
+/* DISPLAY|0 switches the panel and backlight off until the next touch or DISPLAY|1 */
+static int display_off, display_wake_up;
+static void display_set(int on) {
+    if (on == !display_off)
+        return;
+    display_off = !on;
+    if (on)
+        BSP_LCD_DisplayOn();
+    else
+        BSP_LCD_DisplayOff();
+    dirty = 1;
+}
 static void poll_touch(uint32_t now) {
     TS_StateTypeDef t = {0};
     if (BSP_TS_GetState(&t) != TS_OK)
         return;
+    if (display_off || display_wake_up) { /* the touch that wakes the panel does nothing else */
+        if (t.touchDetected)
+            display_set(1), display_wake_up = 1;
+        else
+            display_wake_up = 0;
+        return;
+    }
     if (t.touchDetected && t.touchX[0] < W && t.touchY[0] < H)
         touch_event(1, W - 1 - t.touchX[0], H - 1 - t.touchY[0], now);
     else if (!t.touchDetected)
@@ -488,6 +507,12 @@ static void process(char *line) {
             request_bank(D.bank);
         }
         focus_end_text();
+        return;
+    }
+    if (!strcmp(type, "DISPLAY")) { /* DISPLAY|0 or DISPLAY|1 */
+        char *v = field(&save);
+        if (v && (*v == '0' || *v == '1') && !v[1])
+            display_set(*v == '1');
         return;
     }
     if (!strcmp(type, "MSG")) { /* MSG|text: a short message in the header */
