@@ -50,11 +50,21 @@ struct StartPane: View {
             ForEach(0..<4) { i in
                 Button("") { model.selected = i }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .option)
             }
-            Button("") { model.swap(model.selected, model.selected - 1) }.keyboardShortcut(.leftArrow, modifiers: .command)
-            Button("") { model.swap(model.selected, model.selected + 1) }.keyboardShortcut(.rightArrow, modifiers: .command)
-            Button("") { model.clear(model.selected) }.keyboardShortcut(.delete, modifiers: .command)
+            Button("") { if !inText(#selector(NSResponder.moveToBeginningOfLine(_:))) { model.swap(model.selected, model.selected - 1) } }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+            Button("") { if !inText(#selector(NSResponder.moveToEndOfLine(_:))) { model.swap(model.selected, model.selected + 1) } }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+            Button("") { if !inText(#selector(NSResponder.deleteToBeginningOfLine(_:))) { model.clear(model.selected) } }
+                .keyboardShortcut(.delete, modifiers: .command)
         }
         .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// While a text field is being edited the keys keep their text meaning; true if they were used that way.
+    private func inText(_ action: Selector) -> Bool {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+        editor.doCommand(by: action)
+        return true
     }
 }
 
@@ -84,7 +94,7 @@ struct TileCard: View {
             } else {
                 Text(t.title).font(Ink.font(17, 620)).lineLimit(2).lineSpacing(-1).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 7) {
-                    if t.hue < 8 { RoundedRectangle(cornerRadius: 2.5).fill(Ink.hues[t.hue]).frame(width: 8, height: 8) }
+                    if (0..<8).contains(t.hue) { RoundedRectangle(cornerRadius: 2.5).fill(Ink.hues[t.hue]).frame(width: 8, height: 8) }
                     Text(t.meta).font(Ink.font(13, 500)).foregroundStyle(Ink.dim).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(Ink.word(t.state)).font(Ink.font(13, waiting ? 640 : 520)).foregroundStyle(Ink.state(t.state))
