@@ -244,7 +244,7 @@ static void tap_tile(int i, uint32_t now) {
     Feedback *f = &D.fb[i];
     if (!D.online) {
         *f = (Feedback){t->token, now, FB_OFFLINE, "Mac nicht verbunden", ""};
-        toast("USB-Kabel prüfen · Mac aufwecken", now);
+        toast("Mac nicht erreichbar · Kabel prüfen", now);
         return;
     }
     if (!strcmp(t->state, "EMPTY") || !t->token) {

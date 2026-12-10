@@ -7,6 +7,7 @@
 #define C_PANEL 0x121829u
 #define C_RAISE 0x182036u
 #define C_RAISE2 0x1F2942u
+#define C_PRESS 0x3A3540u
 #define C_LINE 0x263150u
 #define C_LINE2 0x323F63u
 #define C_TEXT 0xECEFF4u
@@ -235,7 +236,7 @@ static void ui_tile(int i) {
     int empty = ui_eq(t->state, "EMPTY") || !t->title[0];
     int down = D.pressed == i;
     unsigned stroke = down ? C_AMBER : ui_eq(t->state, "WAIT") ? C_AMBER_D : C_LINE;
-    unsigned fill = down ? C_RAISE2 : C_RAISE;
+    unsigned fill = down ? C_PRESS : C_RAISE; /* a warm lift that reads at arm's length */
     int phase = f->phase;
     uint32_t age = D.ms - f->since;
     if (phase == FB_OK && age > 2200)
@@ -439,7 +440,7 @@ static void ui_page_focus(void) {
         panel(bx1, by, TILE_W, bh, R_TILE, down1 ? C_RAISE2 : C_RAISE, C_LINE);
         if (D.f_hold > 0)
             rounded(bx1 + 1, by + 1, (TILE_W - 2) * D.f_hold / 1000, bh - 2, R_TILE - 1, C_JADE_D);
-        ui_center(bx1, TILE_W, by + 9, down1 ? "halten …" : "Abschließen", 24, C_TEXT);
+        ui_center(bx1, TILE_W, by + 9, down1 ? "halten …" : "Fertig · halten", 24, C_TEXT);
     } else if (done && !D.f_break) {
         ui_button(bx1, by, TILE_W, bh, 0, down1, "5 min Pause", 0);
     } else if (done) {

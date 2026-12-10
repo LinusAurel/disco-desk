@@ -12,7 +12,7 @@ Drei Teile arbeiten zusammen:
 
 - **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt – am Mac entsperren, dann erneut tippen“ oder „Sitzung beendet – Tippen setzt sie in Terminal fort“.
 - **Sitzungen**: alle offenen Claude-Code- und Codex-Sitzungen, nach Startzeit sortiert, damit Plätze stabil bleiben. Gleich beginnende Titel werden über den unterscheidenden Teil gekürzt. Senkrecht wischen blättert.
-- **Fokus**: großer Restzeit-Countdown, „endet HH:MM“. Start, Pause und Weiter liegen auf der großen Taste; „Abschließen“ muss eine Sekunde gehalten werden. Der Block läuft auf dem Board weiter, auch ohne Mac. Startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
+- **Fokus**: großer Restzeit-Countdown, „endet HH:MM“. Start, Pause und Weiter liegen auf der großen Taste; „Fertig · halten“ schließt den Block nach einer Sekunde Halten ab und zählt ihn. Der Block läuft auf dem Board weiter, auch ohne Mac. Startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
 - **Ruhe**: Verbindung, letzter Wechsel, Fokusblöcke heute und der Zugang zum Ambient-Modus.
 - **Ambient** startet nach der eingestellten Zeit (Standard 2 min): Lichtlinie, Orbit, Relief oder Aurora mit dezenter Uhr, während eines Fokusblocks mit der Restzeit. Die erste Berührung weckt nur das Display. „Bewegung reduzieren“ schaltet Überblendungen ab.
 
