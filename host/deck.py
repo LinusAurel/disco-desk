@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import unicodedata
 import uuid
 import zlib
@@ -108,13 +109,22 @@ def clean(value, limit):
         else unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode()
         for c in text
     )
-    text = re.sub(r"[|\n\r]", " ", text)
+    text = re.sub(r"[|\x00-\x1f\x7f]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     data = text.encode()
     if len(data) <= limit:
         return text
     cut = data[: limit - 3]
     return cut.decode(errors="ignore").rstrip() + "…"
+
+
+def setting(config, key, default, low, high):
+    """A number from deck.json, held to the range the board accepts."""
+    try:
+        value = int(config.get(key, default))
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, low), high)
 
 
 def short_title(text, limit=48):
@@ -305,10 +315,10 @@ def claude_sessions(seen):
             "requires_action": "WAIT",
         }.get(status, "IDLE")
         sid = d.get("sessionId", "")
-        cwd = d.get("cwd", "")
+        cwd = d.get("cwd") or ""
         name = d.get("name") or Path(cwd).name or "Claude Code"
         state = title_state(name, state)
-        stamp = d.get("statusUpdatedAt", d.get("updatedAt", 0)) / 1000
+        stamp = float(d.get("statusUpdatedAt") or d.get("updatedAt") or 0) / 1000
         desktop = d.get("entrypoint") == "claude-desktop"
         item = {
             "id": "claude:" + sid,
@@ -317,10 +327,10 @@ def claude_sessions(seen):
             "project": Path(cwd).name,
             "state": state,
             "stamp": stamp,
-            "started": d.get("startedAt", 0) / 1000,
+            "started": float(d.get("startedAt") or 0) / 1000,
         }
         if desktop:
-            host = d.get("hostSessionId", "")
+            host = d.get("hostSessionId") or ""
             item["icon"] = "desktop"
             item["action"] = (
                 {"kind": "desktop", "target": host}
@@ -645,7 +655,10 @@ class Model:
         items = []
         with suppress(sqlite3.Error, OSError, ValueError):
             items += codex_sessions()
-        items += claude_sessions(self.seen)
+        try:
+            items += claude_sessions(self.seen)
+        except Exception as error:  # noqa: BLE001 - a session file in an unexpected shape
+            log(f"claude sessions: {type(error).__name__}: {error}")
         with suppress(OSError):
             write_json(SEEN, self.seen)
         # positions stay put: newest start first, never re-sorted by state.
@@ -700,6 +713,8 @@ class Model:
         return tile
 
     def tile(self, spec):
+        if not isinstance(spec, dict):
+            spec = {}
         kind = spec.get("kind")
         if kind == "recent":
             return self.recent(spec.get("source", "claude"))
@@ -974,8 +989,8 @@ class Deck:
             "|".join(
                 [
                     "C",
-                    str(int(c.get("focusMinutes", 25))),
-                    str(int(c.get("saverSeconds", 120))),
+                    str(setting(c, "focusMinutes", 25, 5, 120)),
+                    str(setting(c, "saverSeconds", 120, 0, 3600)),
                     str(valid_scene(c.get("scene"))),
                     "1" if c.get("reduceMotion") else "0",
                     str(c.get("revision", ""))[:40],
@@ -1297,16 +1312,24 @@ class Deck:
                 "SIM|"
                 + "|".join(str(int(cmd[k])) for k in ("x0", "y0", "x1", "y1", "ms"))
             )
-        elif op == "send" and cmd.get("line", "").split("|")[0] in {
-            "PING",
-            "METRICS",
-            "C",
-            "MSG",
-            "DISPLAY",
-            "LOCK",
-        }:
+        elif (
+            op == "send"
+            and isinstance(cmd.get("line"), str)
+            and not re.search(r"[\r\n]", cmd["line"])
+            and cmd["line"].split("|")[0]
+            in {
+                "PING",
+                "METRICS",
+                "C",
+                "MSG",
+                "DISPLAY",
+                "LOCK",
+            }
+        ):
             self.reply = ""
             self.send(cmd["line"])
+            if cmd["line"].split("|")[0] not in {"PING", "METRICS"}:
+                return {"ok": True}  # the board answers only PING and METRICS
             end = time.monotonic() + 1
             while not self.reply and time.monotonic() < end:
                 line = self.readline()
@@ -1334,7 +1357,7 @@ class Deck:
                     "cwd": action.get("cwd", ""),
                 }
             return ask_agent(request)
-        return {"ok": True}
+        return {"ok": False, "error": "Befehl nicht erlaubt"}
 
     def frame_hex(self):
         self.send("FREEZE|15000")
@@ -1360,7 +1383,17 @@ class Deck:
         os.chmod(HOST_SOCK, 0o600)
         server.listen(4)
         while True:
-            client, _ = server.accept()
+            try:
+                client, _ = server.accept()
+            except OSError as error:
+                log(f"control accept: {error}")
+                time.sleep(1)
+                continue
+            threading.Thread(target=self.answer, args=(client,), daemon=True).start()
+
+    def answer(self, client):
+        """One control request; each runs on its own thread so a slow test blocks nobody."""
+        try:
             with client:
                 client.settimeout(5)
                 data = b""
@@ -1373,7 +1406,9 @@ class Deck:
                 try:
                     cmd = json.loads(data)
                 except ValueError:
-                    continue
+                    return
+                if not isinstance(cmd, dict):
+                    return
                 if cmd.get("cmd") == "status":
                     reply = {"ok": True}
                 elif cmd.get("cmd") in {"test", "test_spec"}:
@@ -1388,6 +1423,8 @@ class Deck:
                         reply = {"ok": False, "error": "Board nicht verbunden"}
                 with suppress(OSError):
                     client.sendall(json.dumps(reply).encode() + b"\n")
+        except Exception:  # noqa: BLE001 - keep the control thread alive
+            log("control: " + traceback.format_exc(limit=3))
 
     def session_loop(self):
         self.greet()
@@ -1403,8 +1440,10 @@ class Deck:
                 cmd, box = self.commands.get()
                 try:
                     box.put(self.control(cmd))
-                except (ValueError, KeyError, TypeError) as error:
+                except Exception as error:
                     box.put({"ok": False, "error": str(error)})
+                    if isinstance(error, (OSError, serial.SerialException, ProbeError)):
+                        raise
             if now - last_lock > 0.5:
                 last_lock = now
                 self.push_lock()
@@ -1436,20 +1475,21 @@ class Deck:
         while True:
             self.link = open_link()
             if self.link:
+                started = time.monotonic()
                 try:
                     log(f"link {self.link.kind}")
                     self.session_loop()
                     if self.once:
                         return
-                except (
-                    OSError,
-                    serial.SerialException,
-                    ProbeError,
-                    ValueError,
-                ) as error:
+                except Exception as error:  # noqa: BLE001 - reconnect instead of exiting
                     message = f"{type(error).__name__}: {error}"
-                    if message != last_error:
-                        log(message)
+                    if message != last_error or time.monotonic() - started > 60:
+                        expected = (OSError, serial.SerialException, ProbeError)
+                        log(
+                            message
+                            if isinstance(error, expected)
+                            else traceback.format_exc(limit=4)
+                        )
                         last_error = message
                 finally:
                     with suppress(Exception):
