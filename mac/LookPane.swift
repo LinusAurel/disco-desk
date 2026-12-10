@@ -16,7 +16,11 @@ struct LookPane: View {
             }
             styleCard
             HStack(alignment: .top, spacing: 22) {
-                DayNightCard(model: model).frame(width: 400)
+                VStack(alignment: .leading, spacing: 22) {
+                    DayNightCard(model: model)
+                    PresenceCard()
+                }
+                .frame(width: 400)
                 PlaceCard(model: model)
             }
             if !model.message.isEmpty {
@@ -98,6 +102,25 @@ struct DayNightCard: View {
             Caption(label)
             Text(v).font(Ink.numeral(30, 260))
         }
+    }
+}
+
+/// Dock, menu bar or both: a setting of this Mac app only, so it is not in deck.json.
+struct PresenceCard: View {
+    @AppStorage(Presence.key) private var presence = Presence.dock.rawValue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                CardTitle("App anzeigen")
+                Text(presence == Presence.menu.rawValue
+                     ? "Nur in der Menüleiste. Dort öffnest du das Fenster wieder."
+                     : "Wo Disco Desk erscheint, solange es läuft.")
+                    .font(Ink.font(12.5, 470)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            Chips(options: Presence.allCases.map { ($0.rawValue, $0.label) }, selection: $presence)
+        }
+        .card(20)
     }
 }
 

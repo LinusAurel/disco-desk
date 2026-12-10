@@ -521,11 +521,16 @@ final class AgentServer {
         private var last = Date.distantPast
         @objc func open(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
             let window = NSWorkspace.shared.runningApplications.first {
-                $0.bundleIdentifier == Bundle.main.bundleIdentifier && $0.activationPolicy == .regular
+                $0.bundleIdentifier == Bundle.main.bundleIdentifier && $0.activationPolicy != .prohibited
                     && $0.processIdentifier != getpid() && !$0.isTerminated
             }
             AgentServer.log("open request -> \(window == nil ? "new window" : "activate")")
-            if let window { window.activate(); return }
+            if let window {
+                DistributedNotificationCenter.default().postNotificationName(
+                    .init("de.disco-desk.show"), object: nil, userInfo: nil, deliverImmediately: true)
+                window.activate()
+                return
+            }
             guard Date().timeIntervalSince(last) > 3 else { return }
             last = Date()
             let config = NSWorkspace.OpenConfiguration()

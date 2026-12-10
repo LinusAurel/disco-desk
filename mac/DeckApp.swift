@@ -13,16 +13,82 @@ import SwiftUI
     }
 }
 
+/// Where the app shows itself: in the Dock, in the menu bar, or both. Lives in the app's own defaults.
+enum Presence: String, CaseIterable {
+    case dock, menu, both
+    static let key = "presence"
+    static var current: Presence { Presence(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .dock }
+    var label: String { ["dock": "Dock", "menu": "Menüleiste", "both": "Beides"][rawValue]! }
+
+    /// Without a Dock icon the app is an accessory; its window stays where it is and comes to the front.
+    static func apply(_ p: Presence) {
+        let policy: NSApplication.ActivationPolicy = p == .menu ? .accessory : .regular
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Kept from the first window so the window can come back after it was closed.
+    @MainActor static var openMain: OpenWindowAction?
+    static let showRequest = Notification.Name("de.disco-desk.show")
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        Presence.apply(.current)
+        // Finder, Dock and Spotlight reach the background agent first; it asks the open app to show itself.
+        DistributedNotificationCenter.default().addObserver(forName: Self.showRequest, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                Self.openMain?(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+private struct KeepOpener: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+    func body(content: Content) -> some View { content.onAppear { AppDelegate.openMain = openWindow } }
+}
+
 struct DiscoDeskApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = DeskModel()
+    @AppStorage(Presence.key) private var presence = Presence.dock.rawValue
     var body: some Scene {
-        WindowGroup("Disco Desk") {
+        Window("Disco Desk", id: "main") {
             DeskView(model: model)
                 .frame(minWidth: 1040, minHeight: 680)
+                .modifier(KeepOpener())
+                .onChange(of: presence) { _, p in Presence.apply(Presence(rawValue: p) ?? .dock) }
         }
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
+        MenuBarExtra("Disco Desk", systemImage: "square.grid.2x2",
+                     isInserted: Binding(get: { presence != Presence.dock.rawValue },
+                                         set: { if !$0 { presence = Presence.dock.rawValue } })) {
+            MenuBarMenu(model: model)
+        }
+    }
+}
+
+struct MenuBarMenu: View {
+    @ObservedObject var model: DeskModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Disco Desk öffnen") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut("o")
+        Divider()
+        Button("Fokus 25 min starten") { model.focus("start", minutes: 25) }
+        Button("Fokusblock beenden") { model.focus("finish") }
+        Divider()
+        Button("Disco Desk beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
 
