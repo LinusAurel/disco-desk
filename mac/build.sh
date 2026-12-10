@@ -9,7 +9,7 @@ swiftc -import-objc-header DeckBridge.h -parse-as-library -O ./*.swift "$scratch
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$scratch/DiscoDesk" "$app/Contents/MacOS/DiscoDesk"
 cp Info.plist "$app/Contents/"
-cp Deck.icns "$app/Contents/Resources/"
+cp Deck.icns DeckDark.png "$app/Contents/Resources/"
 # Mona Sans (SIL OFL 1.1), registered at launch by Mona.register()
 cp Fonts/MonaSans.ttf Fonts/OFL.txt "$app/Contents/Resources/"
 [ -n "${DISCO_SIGNED:-}" ] || codesign --force --sign - "$app"
