@@ -142,7 +142,7 @@ struct DeskView: View {
         }
         .background(Ink.ground)
         .foregroundStyle(Ink.text)
-        .font(.custom("Inter", size: 13))
+        .font(Ink.font(13))
     }
 
     @ViewBuilder private func scroller<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -154,7 +154,7 @@ struct DeskView: View {
             HStack(spacing: 10) {
                 RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Ink.amber).frame(width: 22, height: 22)
                     .overlay(RoundedRectangle(cornerRadius: 3).fill(Ink.ground).frame(width: 10, height: 7))
-                Text("Disco Desk").font(.system(size: 15, weight: .semibold))
+                Text("Disco Desk").font(Ink.font(15, .semibold))
             }.padding(.bottom, 18)
             ForEach(Array(Section.allCases.enumerated()), id: \.element) { n, s in
                 Button { model.section = s } label: {
@@ -162,13 +162,14 @@ struct DeskView: View {
                         Image(systemName: s.icon).frame(width: 18)
                         Text(s.rawValue)
                         Spacer()
-                        Text("⌘\(n + 1)").font(.system(size: 11)).foregroundStyle(Ink.dim)
+                        Text("⌘\(n + 1)").font(Ink.font(11)).foregroundStyle(Ink.dim)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .background(model.section == s ? Ink.raise : .clear, in: RoundedRectangle(cornerRadius: Ink.small + 2, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(model.section == s ? .isSelected : [])
                 .keyboardShortcut(KeyEquivalent(Character("\(n + 1)")), modifiers: .command)
             }
             Spacer()
@@ -190,7 +191,7 @@ struct SyncBadge: View {
             case .board: Pill(text: "Auf dem Board", color: Ink.jade)
             case .offline: Pill(text: "Board offline", color: Ink.coral)
             }
-            Text(detail).font(.system(size: 11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+            Text(detail).font(Ink.font(11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
         }
     }
     var detail: String {
@@ -216,7 +217,7 @@ struct DeckEditor: View {
                 VStack(alignment: .leading, spacing: 10) {
                     DeckPreview(model: model, page: 0, scale: doubled ? 2 : 1)
                     HStack {
-                        Text(doubled ? "2× vergrößert" : "1:1 – so groß wie auf dem Board").font(.system(size: 11)).foregroundStyle(Ink.dim)
+                        Text(doubled ? "2× vergrößert" : "1:1 – so groß wie auf dem Board").font(Ink.font(11)).foregroundStyle(Ink.dim)
                         Spacer()
                         Toggle("2×", isOn: $model.doubled).toggleStyle(.switch).controlSize(.mini)
                     }.frame(width: 480 * (doubled ? 2 : 1) + 28)
@@ -230,7 +231,7 @@ struct DeckEditor: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Startseite").font(.system(size: 26, weight: .semibold))
+                Text("Startseite").font(Ink.font(26, .semibold))
                 Text("Vier Plätze, ein Tipp. Wähle einen Platz in der Vorschau.").foregroundStyle(Ink.dim)
             }
             Spacer()
@@ -243,11 +244,14 @@ struct DeckEditor: View {
         let i = model.selected
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Eyebrow("Platz \(i + 1)")
+                Picker("Platz", selection: $model.selected) {
+                    ForEach(0..<4, id: \.self) { Text("Platz \($0 + 1)").tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
-                Button { model.move(i, by: -1) } label: { Image(systemName: "arrow.left") }
+                Button { model.move(i, by: -1) } label: { Image(systemName: "arrow.left") }.accessibilityLabel("Nach vorn verschieben")
                     .disabled(i == 0).help("Nach vorn verschieben (⌘←)").keyboardShortcut(.leftArrow, modifiers: .command)
-                Button { model.move(i, by: 1) } label: { Image(systemName: "arrow.right") }
+                Button { model.move(i, by: 1) } label: { Image(systemName: "arrow.right") }.accessibilityLabel("Nach hinten verschieben")
                     .disabled(i == 3).help("Nach hinten verschieben (⌘→)").keyboardShortcut(.rightArrow, modifiers: .command)
             }
             Picker("Belegung", selection: assignment(i)) {
@@ -264,7 +268,7 @@ struct DeckEditor: View {
             TextField("Eigener Titel (optional)", text: $model.tiles[i].label).textFieldStyle(.roundedBorder)
             if model.tiles[i].kind == "recent" {
                 Text("Zeigt die Sitzung, die dich gerade am meisten braucht: wartend vor arbeitend vor fertig.")
-                    .font(.system(size: 11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(Ink.font(11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
             }
             Divider().overlay(Ink.line)
             HStack {
@@ -277,7 +281,7 @@ struct DeckEditor: View {
                     Image(systemName: model.testOK == true ? "checkmark.circle.fill" : model.testOK == false ? "exclamationmark.triangle.fill" : "clock")
                         .foregroundStyle(model.testOK == true ? Ink.jade : model.testOK == false ? Ink.coral : Ink.dim)
                     Text(model.testResult).fixedSize(horizontal: false, vertical: true)
-                }.font(.system(size: 12))
+                }.font(Ink.font(12))
             }
         }
         .panel()
@@ -334,14 +338,14 @@ struct FocusPane: View {
         let f = model.status?.focus
         let state = f?.state ?? 0
         VStack(alignment: .leading, spacing: 22) {
-            Text("Fokusblock").font(.system(size: 26, weight: .semibold))
+            Text("Fokusblock").font(Ink.font(26, .semibold))
             HStack(alignment: .top, spacing: 24) {
                 DeckPreview(model: model, page: 2, selectable: false)
                 VStack(alignment: .leading, spacing: 14) {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
                         let left = state == 1 ? max(0, Int((f?.endsAt ?? 0) - Date().timeIntervalSince1970)) : (f?.left ?? model.focusMinutes * 60)
                         Text(String(format: "%02d:%02d", left / 60, left % 60))
-                            .font(.system(size: 64, weight: .light)).monospacedDigit()
+                            .font(Ink.font(64, .light)).monospacedDigit()
                             .foregroundStyle(state == 2 ? Ink.dim : state == 3 ? Ink.jade : Ink.text)
                     }
                     Text(["Bereit", "Läuft", "Pausiert – die Zeit steht", "Geschafft"][min(state, 3)])
@@ -362,9 +366,9 @@ struct FocusPane: View {
                         }
                     }
                     Text("Das Board zählt auch ohne Mac weiter. Startet es neu, setzt der Mac den Block mit der richtigen Restzeit fort.")
-                        .font(.system(size: 11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+                        .font(Ink.font(11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
                     Divider().overlay(Ink.line)
-                    Eyebrow("Blocklänge")
+                    SectionHeading("Blocklänge")
                     Picker("Blocklänge", selection: $model.focusMinutes) {
                         ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) min").tag($0) }
                     }.pickerStyle(.segmented).labelsHidden()
@@ -386,7 +390,7 @@ struct AmbientPane: View {
                           (2, "Aurora", "Polarlicht über dem Horizont.")]
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Ambient").font(.system(size: 26, weight: .semibold))
+            Text("Ambient").font(Ink.font(26, .semibold))
             HStack(alignment: .top, spacing: 24) {
                 DeckPreview(model: model, page: 4, selectable: false)
                 VStack(alignment: .leading, spacing: 10) {
@@ -394,8 +398,8 @@ struct AmbientPane: View {
                         Button { model.scene = s.0 } label: {
                             HStack(alignment: .top) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(s.1).font(.system(size: 14, weight: .medium))
-                                    Text(s.2).font(.system(size: 11)).foregroundStyle(Ink.dim)
+                                    Text(s.1).font(Ink.font(14, .medium))
+                                    Text(s.2).font(Ink.font(11)).foregroundStyle(Ink.dim)
                                 }
                                 Spacer()
                                 if model.scene == s.0 { Image(systemName: "checkmark.circle.fill").foregroundStyle(Ink.amber) }
@@ -414,7 +418,7 @@ struct AmbientPane: View {
                         Button("Speichern") { model.save() }.disabled(!model.dirty).keyboardShortcut("s")
                         Button("Auf dem Deck zeigen") { if model.dirty { model.save() }; model.show(4) }
                     }
-                    Text("Auf dem Deck weckt die erste Berührung nur das Display.").font(.system(size: 11)).foregroundStyle(Ink.dim)
+                    Text("Auf dem Deck weckt die erste Berührung nur das Display.").font(Ink.font(11)).foregroundStyle(Ink.dim)
                 }.frame(maxWidth: 340)
             }
         }
@@ -427,7 +431,7 @@ struct StatePane: View {
     @ObservedObject var model: DeskModel
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Zustand").font(.system(size: 26, weight: .semibold))
+            Text("Zustand").font(Ink.font(26, .semibold))
             HStack(alignment: .top, spacing: 16) {
                 card("Board", model.status?.online == true ? "verbunden" : "nicht verbunden",
                      model.status?.board.map { $0.contains("DECK 3") ? "Firmware v3" : $0 } ?? "Kabel und Hostdienst prüfen",
@@ -438,7 +442,7 @@ struct StatePane: View {
                      s.map { $0.ok ? Ink.jade : Ink.coral } ?? Ink.dim)
             }
             VStack(alignment: .leading, spacing: 10) {
-                Eyebrow("Berechtigungen")
+                SectionHeading("Berechtigungen")
                 let known = model.permissions.contains("ax=")
                 let ax: Bool? = known ? model.permissions.contains("ax=1") : nil
                 // -600: Terminal is not running, so macOS cannot answer yet
@@ -457,9 +461,9 @@ struct StatePane: View {
 
     private func card(_ title: String, _ value: String, _ detail: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Eyebrow(title)
-            Text(value).font(.system(size: 22, weight: .medium)).foregroundStyle(color)
-            Text(detail).font(.system(size: 12)).foregroundStyle(Ink.dim).lineLimit(2)
+            SectionHeading(title)
+            Text(value).font(Ink.font(22, .medium)).foregroundStyle(color)
+            Text(detail).font(Ink.font(12)).foregroundStyle(Ink.dim).lineLimit(2)
         }.frame(maxWidth: .infinity, alignment: .leading).panel()
     }
 
@@ -468,8 +472,8 @@ struct StatePane: View {
             Image(systemName: ok == true ? "checkmark.circle.fill" : ok == false ? "exclamationmark.circle.fill" : "questionmark.circle")
                 .foregroundStyle(ok == true ? Ink.jade : ok == false ? Ink.amber : Ink.dim)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).font(.system(size: 13, weight: .medium))
-                Text(why).font(.system(size: 11)).foregroundStyle(Ink.dim)
+                Text(name).font(Ink.font(13, .medium))
+                Text(why).font(Ink.font(11)).foregroundStyle(Ink.dim)
             }
             Spacer()
             if ok == false { Button("Öffnen") { NSWorkspace.shared.open(URL(string: url)!) } }
