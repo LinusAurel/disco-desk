@@ -725,14 +725,7 @@ static void b_clock_focus(int two_lines) {
         }
         return;
     }
-    b_dur(v, sizeof v, ui_today());
-    if (two_lines) {
-        b_text_r(r, 234, "fokus heute", 13, bp->grey);
-        b_text_r(r, 253, v, strchr(v, 'm') ? 15 : 17, bp->ink); /* the numeral face has no "min" */
-    } else {
-        int nw = b_text_r(r, 255, v, 13, bp->ink);
-        b_text_r(r - nw - 5, 255, "fokus heute", 13, bp->grey);
-    }
+    /* idle: the clock shows only time and date */
 }
 static void b_offline_mark(void) {
     if (!D.online) {
