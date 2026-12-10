@@ -1,0 +1,141 @@
+/* Renders deck screens with the firmware's own drawing code, 1:1 as seen on the mounted board.
+   cc -O2 -I../src render.c -o render && ./render out_dir */
+#include "deck.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define W 480
+#define H 272
+static uint32_t frame[W * H];
+static uint32_t *surface = frame;
+static Deck D;
+#include "graphics.inc"
+#include "visual.inc"
+
+static void tile(int i, const char *title, const char *meta, const char *state, int hue, int keep, int icon) {
+    Tile *t = &D.tiles[i];
+    snprintf(t->title, sizeof t->title, "%s", title);
+    snprintf(t->meta, sizeof t->meta, "%s", meta);
+    snprintf(t->state, sizeof t->state, "%s", state);
+    t->hue = (uint8_t)hue;
+    t->keep = (uint8_t)keep;
+    t->icon = (uint8_t)icon;
+    t->token = (uint32_t)(i + 1);
+}
+static void base(void) {
+    memset(&D, 0, sizeof D);
+    D.online = 1;
+    D.pressed = -1;
+    D.scene = 3;
+    D.ms = 100000;
+    D.f_minutes = 25;
+    D.f_blocks = 2;
+    strcpy(D.clock, "09:41");
+    strcpy(D.date, "Donnerstag, 10. Dezember");
+    tile(0, "disco-desk", "Produktarbeit", "WAIT", 0, 0, ICON_TERMINAL);
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
+    tile(2, "website", "Hero-Bereich", "WORK", 2, 0, ICON_DESKTOP);
+    tile(3, "Fokus-Playlist", "Kurzbefehl", "IDLE", 255, 0, ICON_SHORTCUT);
+}
+static void save(const char *dir, const char *name) {
+    D.trans = 0;
+    paint_page(D.page);
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
+    FILE *f = fopen(path, "wb");
+    fprintf(f, "P6\n%d %d\n255\n", W, H);
+    /* undo the 180 degree mount rotation so the image reads as the user sees it */
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            uint32_t c = frame[(H - 1 - y) * W + W - 1 - x];
+            unsigned char px[3] = {(unsigned char)(c >> 16), (unsigned char)(c >> 8), (unsigned char)c};
+            fwrite(px, 1, 3, f);
+        }
+    fclose(f);
+}
+int main(int argc, char **argv) {
+    const char *dir = argc > 1 ? argv[1] : ".";
+    base();
+    save(dir, "01-start");
+    base();
+    D.pressed = 0;
+    save(dir, "02-start-pressed");
+    base();
+    D.fb[0] = (Feedback){1, D.ms - 300, FB_PENDING, "", ""};
+    save(dir, "03-start-pending");
+    base();
+    D.fb[0] = (Feedback){1, D.ms - 300, FB_OK, "Terminal · Tab 2 vorn", ""};
+    save(dir, "04-start-ok");
+    base();
+    D.fb[0] = (Feedback){1, D.ms - 300, FB_ERR, "Sitzung beendet", ""};
+    strcpy(D.toast, "Erneut tippen: im Terminal fortsetzen");
+    D.toast_until = D.ms + 4000;
+    save(dir, "05-start-ended");
+    base();
+    D.online = 0;
+    strcpy(D.clock, "09:41");
+    D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac nicht verbunden", ""};
+    strcpy(D.toast, "USB-Kabel prüfen · Mac aufwecken");
+    D.toast_until = D.ms + 4000;
+    save(dir, "06-start-offline");
+    base();
+    D.page = PAGE_SESSIONS;
+    D.bank = 1;
+    D.session_pages = 2;
+    tile(0, "Deck-Editor", "Produktarbeit · disco-desk", "WAIT", 0, 0, ICON_TERMINAL);
+    tile(1, "Fokusmodus", "Produktarbeit · disco-desk", "WORK", 1, 0, ICON_TERMINAL);
+    tile(2, "Größentabelle überarbeiten", "shop", "DONE", 2, 0, ICON_DESKTOP);
+    tile(3, "Rechnungsprüfung", "website", "IDLE", 3, 0, ICON_CODEX);
+    save(dir, "07-sessions");
+    base();
+    D.page = PAGE_FOCUS;
+    save(dir, "08-focus-ready");
+    base();
+    D.page = PAGE_FOCUS;
+    D.f_state = F_RUNNING;
+    D.f_total = 1500;
+    D.f_left = 1092;
+    D.f_end_known = 1;
+    strcpy(D.f_end, "09:59");
+    save(dir, "09-focus-running");
+    D.pressed = 21;
+    D.f_hold = 600;
+    save(dir, "10-focus-hold");
+    base();
+    D.page = PAGE_FOCUS;
+    D.f_state = F_PAUSED;
+    D.f_total = 1500;
+    D.f_left = 1092;
+    save(dir, "11-focus-paused");
+    base();
+    D.page = PAGE_FOCUS;
+    D.f_state = F_DONE;
+    D.f_total = 1500;
+    D.f_blocks = 3;
+    save(dir, "12-focus-done");
+    base();
+    D.f_state = F_RUNNING;
+    D.f_total = 1500;
+    D.f_left = 1092;
+    save(dir, "13-start-during-focus");
+    base();
+    D.page = PAGE_REST;
+    D.last_ms = 214;
+    save(dir, "14-rest");
+    base();
+    D.page = PAGE_AMBIENT;
+    save(dir, "15-ambient");
+    D.f_state = F_RUNNING;
+    D.f_total = 1500;
+    D.f_left = 1092;
+    save(dir, "16-ambient-focus");
+    base();
+    D.page = PAGE_AMBIENT;
+    for (int k = 0; k < 4; k++) {
+        char n[32];
+        D.ms = 100000 + (uint32_t)k * 15000;
+        snprintf(n, sizeof n, "17-ambient-t%d", k);
+        save(dir, n);
+    }
+    return 0;
+}

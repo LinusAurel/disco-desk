@@ -424,6 +424,43 @@ static void amb_aurora(unsigned tick) {
     }
 }
 
+/* Lichtlinie: one thread of light drifting across the dark, a dim echo trailing behind it.
+   Speeds are chosen so the shape never repeats within minutes and no pixel jumps more than ~1 px per frame. */
+static int lumen_y(int x, uint32_t ms, int h) {
+    int t = (int)(ms / 23);
+    int v = sin8((unsigned)(x * 3 / 4 + t / 7)) * 5 + sin8((unsigned)(x * 7 / 5 - t / 5 + 90)) * 3 +
+            sin8((unsigned)(x / 3 + t / 13 + 170)) * 4;
+    return h / 2 + v * (h * 3 / 10) / (12 * 255);
+}
+static void lumen(int x0, int y0, int w, int h, uint32_t ms, unsigned core, unsigned glow, int spread) {
+    /* the light brightens toward a slowly travelling crest */
+    int crest = (int)(ms / 40 % (unsigned)(w + w / 2)) - w / 4;
+    for (int i = 0; i < w; i++) {
+        int x = i * 480 / (w > 0 ? w : 1);
+        int y = lumen_y(x, ms, h), e = lumen_y(x, ms - 2600, h);
+        int d = i - crest;
+        if (d < 0)
+            d = -d;
+        int lift = d < w / 3 ? 255 - d * 255 / (w / 3) : 0;
+        unsigned a = (unsigned)(90 + lift * 165 / 255);
+        for (int k = -spread; k <= spread; k++) {
+            int yy = y0 + y + k;
+            if (yy < y0 || yy >= y0 + h)
+                continue;
+            int falloff = spread - (k < 0 ? -k : k) + 1;
+            blend(x0 + i, yy, glow, a * (unsigned)(falloff * falloff) / (unsigned)((spread + 1) * (spread + 1) * 3));
+        }
+        if (y0 + e >= y0 && e < h)
+            blend(x0 + i, y0 + e, glow, a / 7);
+        blend(x0 + i, y0 + y, core, a);
+    }
+}
+static void ambient_line_mini(int x, int y, int w, int h, uint32_t ms) {
+    box(x, y, w, h, 0x070A13u);
+    lumen(x, y, w, h, ms, 0xFFE2A8u, 0xFFB842u, 3);
+}
+static void ambient_line(uint32_t ms) { lumen(0, 0, W, H, ms, 0xFFE9C2u, 0xFFB842u, 7); }
+
 static void ambient_scene(int scene, unsigned tick) {
     int s = scene % 3;
     if (s < 0)
