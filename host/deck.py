@@ -370,6 +370,18 @@ def ensure_v3():
     return data
 
 
+def bambu_recent():
+    """Most recent Bambu Studio project; opened only when Bambu is not running yet."""
+    path = HOME / "Library/Application Support/BambuStudio/BambuStudio.conf"
+    with suppress(OSError, ValueError, KeyError, TypeError):
+        text = path.read_text()
+        data = json.loads(text[text.index("{") :])
+        recent = data["recent_projects"]["001"]
+        if Path(recent).exists():
+            return recent
+    return ""
+
+
 def muse_state():
     path = HOME / "Library/Group Containers/group.com.apple.usernoted/db2/db"
     with suppress(sqlite3.Error, OSError), db(path) as conn:
@@ -463,7 +475,13 @@ class Model:
             bundle = spec.get("bundle", "")
             on = f'bundleID="{bundle}"' in self.apps
             state = "APP" if on else "OFF"
-            meta = "läuft" if on else "startet beim Tippen"
+            meta = "" if on else "Tippen startet"
+            if bundle == BAMBU_APP:
+                recent = bambu_recent()
+                if recent:
+                    meta = Path(recent).name.split(".")[0]
+                    if not on and "project" not in spec:
+                        spec = {**spec, "project": recent}
             if bundle == MUSE_APP and muse_state():
                 state, meta = "WAIT", "neue Mitteilung"
             action = {"kind": "app", "target": bundle}
@@ -893,19 +911,19 @@ class Deck:
         return {"ok": True}
 
     def frame_hex(self):
-        addr = int(
-            re.search(r"FB=([0-9a-f]+)", self.board or "FB=c0000000").group(1), 16
-        )
+        self.send("FREEZE|15000")
+        self.reply = ""
         self.send("PING")
-        end = time.monotonic() + 1
-        while time.monotonic() < end:
+        end = time.monotonic() + 1.5
+        while not self.reply.startswith("DECK") and time.monotonic() < end:
             line = self.readline()
             if line:
                 self.handle(line)
-                if line.startswith("DECK "):
-                    addr = int(re.search(r"FB=([0-9a-f]+)", line).group(1), 16)
-                    break
+        addr = int(re.search(r"FB=([0-9a-f]+)", self.reply or self.board).group(1), 16)
+        started = time.monotonic()
         words = self.link.target.read_memory_block32(addr, 480 * 272)
+        self.send("FREEZE|0")
+        log(f"frame read {time.monotonic() - started:.1f}s")
         return b"".join((w & 0xFFFFFF).to_bytes(3, "big") for w in words).hex()
 
     def serve_control(self):

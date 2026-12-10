@@ -241,6 +241,11 @@ final class Activator {
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 
+    static var screenLocked: Bool {
+        guard let info = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (info["CGSSessionScreenIsLocked"] as? Bool) == true || (info["CGSSessionScreenIsLocked"] as? Int) == 1
+    }
+
     static func validBundle(_ id: String) -> Bool {
         id.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil && id.count < 120
     }
@@ -258,6 +263,9 @@ final class Activator {
     func handle(_ request: ActivationRequest) -> ActivationResult {
         let start = Date()
         var result: ActivationResult
+        if ["app", "terminal", "resume", "desktop", "url"].contains(request.kind), Self.screenLocked {
+            return ActivationResult(ok: false, code: "locked", title: "Mac gesperrt", detail: "Am Mac entsperren, dann erneut tippen")
+        }
         let needsBundle = ["app", "minimize", "inspect"].contains(request.kind)
         if needsBundle && !Self.validBundle(request.target) || request.kind == "url" && !Self.validURL(request.target)
             || ["minimize", "inspect"].contains(request.kind) && !Self.debugAllowed {
@@ -508,7 +516,9 @@ final class AgentServer {
         let path = String(cString: buffer)
         let own = Bundle.main.executablePath ?? ""
         let support = (Self.socketPath as NSString).deletingLastPathComponent
-        let allowed = path == own || path.hasPrefix(support + "/env/") || path.hasPrefix("/opt/homebrew/Cellar/python")
+        // The host runs on a uv-managed interpreter that its venv links to.
+        let uv = NSHomeDirectory() + "/.local/share/uv/python/"
+        let allowed = path == own || path.hasPrefix(support + "/env/") || path.hasPrefix(uv)
         if !allowed { log("rejected peer \(path)") }
         return allowed
     }
