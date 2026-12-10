@@ -833,11 +833,19 @@ class Deck:
             "focus": self.state.get("focus"),
             "lastSwitch": self.last_switch,
             "tiles": [
-                {k: t[k] for k in ("title", "meta", "state", "hue", "icon")}
+                # exactly what the board draws, so the Mac preview matches it
+                {
+                    **{k: t[k] for k in ("state", "hue", "icon")},
+                    "title": clean(t["title"], 40),
+                    "meta": clean(t["meta"], 40),
+                }
                 for t in getattr(self, "current_tiles", [])
             ],
             "sessions": [
-                {k: s[k] for k in ("id", "title", "project", "state", "icon", "source")}
+                {
+                    **{k: s[k] for k in ("id", "project", "state", "icon", "source")},
+                    "title": clean(s["title"], 40),
+                }
                 for s in self.model.sessions
             ],
         }
@@ -895,7 +903,11 @@ class Deck:
                 "SIM|"
                 + "|".join(str(int(cmd[k])) for k in ("x0", "y0", "x1", "y1", "ms"))
             )
-        elif op == "send" and cmd.get("line", "").split("|")[0] in {"PING", "METRICS"}:
+        elif op == "send" and cmd.get("line", "").split("|")[0] in {
+            "PING",
+            "METRICS",
+            "C",
+        }:
             self.reply = ""
             self.send(cmd["line"])
             end = time.monotonic() + 1
@@ -908,6 +920,23 @@ class Deck:
             return {"ok": True, "frame": self.frame_hex()}
         elif op == "test":
             return ask_agent(cmd.get("request", {}))
+        elif op == "test_spec":
+            # a draft tile from the Mac editor, resolved exactly as the board would
+            action = self.model.tile(cmd.get("spec") or {}).get("action")
+            if not action:
+                return {"ok": False, "title": "Nicht belegt", "detail": ""}
+            request = {
+                k: v
+                for k, v in action.items()
+                if k in {"kind", "target", "cwd", "project", "expect"}
+            }
+            if request["kind"] == "terminal" and not request.get("target"):
+                request = {
+                    "kind": "resume",
+                    "target": action.get("session", ""),
+                    "cwd": action.get("cwd", ""),
+                }
+            return ask_agent(request)
         return {"ok": True}
 
     def frame_hex(self):
@@ -950,6 +979,9 @@ class Deck:
                     continue
                 if cmd.get("cmd") == "status":
                     reply = {"ok": True}
+                elif cmd.get("cmd") in {"test", "test_spec"}:
+                    # needs no board; must not stall the link loop for a slow launch
+                    reply = self.control(cmd)
                 else:
                     box = queue.Queue()
                     self.commands.put((cmd, box))
