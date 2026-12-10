@@ -1001,23 +1001,26 @@ class Deck:
     def restore_focus(self):
         """After a board restart the host's record wins; while the board runs, the board does."""
         f = self.state.get("focus")
-        if not f or f.get("state") not in (1, 2):
+        if not f or f.get("state") not in (0, 1, 2, 3):
             return
-        left = f["left"]
-        if f["state"] == 1:
+        if f.get("day") != dt.date.today().isoformat():
+            if f["state"] not in (1, 2):
+                return  # yesterday's blocks and minutes do not carry over
+            f.update(day=dt.date.today().isoformat(), blocks=0, todayMinutes=0)
+        state, left = f["state"], f["left"]
+        if state == 1:
             left = int(f["endsAt"] - time.time())
             if left <= 0:
-                f.update(state=3, left=0)
+                state, left = 3, 0
                 if not f.get("break"):
                     f["blocks"] = f.get("blocks", 0) + 1
+                    f["todayMinutes"] = f.get("todayMinutes", 0) + f["total"] // 60
+                f.update(state=3, left=0)
                 self.save_state()
-                self.send(
-                    f"F|3|{int(bool(f.get('break')))}|{f['total']}|0|{f['blocks']}|{f['minutes']}"
-                )
-                return
+        today = int(f.get("todayMinutes", 0)) * 60
         self.send(
-            f"F|{f['state']}|{int(bool(f.get('break')))}|{f['total']}|{left}|{f.get('blocks', 0)}|"
-            f"{f['minutes']}"
+            f"F|{state}|{int(bool(f.get('break')))}|{f['total']}|{left}|{f.get('blocks', 0)}|"
+            f"{f['minutes']}|{today}"
         )
 
     def on_focus(self, parts):
@@ -1047,9 +1050,10 @@ class Deck:
         if locked is None:
             return
         if force or locked != self.locked:
+            if locked != self.locked:
+                log(f"deck {'locked' if locked else 'unlocked'} with the Mac")
             self.locked = locked
             self.send(f"LOCK|{int(locked)}")
-            log(f"deck {'locked' if locked else 'unlocked'} with the Mac")
 
     def push_theme(self, force=False):
         look = appearance(self.config)
@@ -1357,7 +1361,9 @@ class Deck:
                     "cwd": action.get("cwd", ""),
                 }
             return ask_agent(request)
-        return {"ok": False, "error": "Befehl nicht erlaubt"}
+        if op not in {"focus", "show", "sim"}:
+            return {"ok": False, "error": "Befehl nicht erlaubt"}
+        return {"ok": True}
 
     def frame_hex(self):
         self.send("FREEZE|15000")
@@ -1445,8 +1451,9 @@ class Deck:
                     if isinstance(error, (OSError, serial.SerialException, ProbeError)):
                         raise
             if now - last_lock > 0.5:
+                # repeated every 10 s in case a line was lost; the board acts only on a change
+                self.push_lock(force=int(now) % 10 == 0 and int(last_lock) % 10 != 0)
                 last_lock = now
-                self.push_lock()
             if now - last_status > 2:
                 last_status = now
                 self.push_status()
