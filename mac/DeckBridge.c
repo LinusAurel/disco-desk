@@ -11,6 +11,12 @@ static Deck D;
 #include "../firmware/src/visual.inc"
 #include "DeckBridge.h"
 
+/* Mac page order: start, sessions, focus, clock. The one place that names the firmware's page enum. */
+int deck_preview_page(int logical) {
+    static const int map[] = {PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_AMBIENT};
+    return logical >= 0 && logical < 4 ? map[logical] : PAGE_START;
+}
+
 void deck_preview_reset(void) {
     memset(&D, 0, sizeof D);
     D.pressed = -1;
