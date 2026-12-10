@@ -18,7 +18,15 @@ for label in de.disco-desk.agent de.disco-desk.host; do
     trash "$old"
 done
 
-"$app/Contents/MacOS/DiscoDesk" --register
-for label in de.disco-desk.agent de.disco-desk.host; do
-    launchctl kickstart -k "gui/$(id -u)/$label" 2>/dev/null || true
+# macOS pins the services to the binary it saw at registration and sometimes still sees the old
+# one right after a rebuild; then the jobs fail with EX_CONFIG. Registering again fixes that.
+running() { pgrep -f "DiscoDesk --agent" >/dev/null && pgrep -f "host/deck.py" >/dev/null; }
+for try in 1 2 3; do
+    "$app/Contents/MacOS/DiscoDesk" --register
+    n=0
+    while ! running && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
+    running && exit 0
+    echo "services not running yet (try $try)"
 done
+echo "services did not start; see launchctl print gui/$(id -u)/de.disco-desk.host" >&2
+exit 1
