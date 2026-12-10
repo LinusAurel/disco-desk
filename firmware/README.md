@@ -63,5 +63,3 @@ Die Zeilen zwischen Mac und Deck und das Testwerkzeug `host/deckctl.py` stehen i
 - Entsperren des Decks beim Anmelden am Mac ist eingebaut, aber noch nicht beobachtet.
 - Silbentrennung trennt manchmal unschön („Produktentscheidun-gen“).
 - Braun-Pausenskala: Zeiger am Anfang wirkt klobig.
-- Branch `feat/deck-design-calm` ist noch nicht in `main` gemergt.
-
