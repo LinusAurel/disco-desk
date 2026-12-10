@@ -159,6 +159,15 @@ enum Terminal {
     end run
     """
 
+    static let reopenScript = """
+    on run argv
+        tell application id (item 1 of argv)
+            reopen
+            activate
+        end tell
+    end run
+    """
+
     static let stateScript = """
     tell application "Terminal"
         if (count of windows) is 0 then return "|"
@@ -232,9 +241,28 @@ final class Activator {
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 
+    static func validBundle(_ id: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil && id.count < 120
+    }
+
+    static func validURL(_ s: String) -> Bool {
+        guard let url = URL(string: s), let scheme = url.scheme?.lowercased() else { return false }
+        return ["codex", "claude"].contains(scheme)
+    }
+
+    /// Diagnostics only while the bench flag file exists.
+    static var debugAllowed: Bool {
+        FileManager.default.fileExists(atPath: (AgentServer.socketPath as NSString).deletingLastPathComponent + "/agent-debug")
+    }
+
     func handle(_ request: ActivationRequest) -> ActivationResult {
         let start = Date()
         var result: ActivationResult
+        let needsBundle = ["app", "minimize", "inspect"].contains(request.kind)
+        if needsBundle && !Self.validBundle(request.target) || request.kind == "url" && !Self.validURL(request.target)
+            || ["minimize", "inspect"].contains(request.kind) && !Self.debugAllowed {
+            return ActivationResult(ok: false, code: "failed", title: "Abgelehnt", detail: "Ziel nicht erlaubt")
+        }
         switch request.kind {
         case "app": result = app(request.target, project: request.project, start: start)
         case "terminal": result = terminal(tty: request.target, start: start)
@@ -281,8 +309,7 @@ final class Activator {
             if !ok && Windows.anywhere(pid) == 0 {
                 // Truly windowless: only now may the app open its main window again.
                 method = "reopen"
-                _ = Terminal.run("tell application id \"\(bundle)\" to reopen")
-                _ = Terminal.run("tell application id \"\(bundle)\" to activate")
+                _ = Terminal.run(Terminal.reopenScript, [bundle])
                 (ok, _) = waitFront(bundle, timeout: 2.5)
             }
             lastMethod = method
@@ -463,12 +490,27 @@ final class AgentServer {
             while true {
                 let client = accept(fd, nil, nil)
                 if client < 0 { continue }
-                serve(client)
+                if trusted(client) { serve(client) } else { close(client) }
             }
         }
         log("agent ready ax=\(Permissions.accessibility)")
         NSApp.run()
         exit(0)
+    }
+
+    /// Only this app bundle and the Disco Desk host service may borrow the agent's permissions.
+    private func trusted(_ client: Int32) -> Bool {
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0 else { return false }
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+        let path = String(cString: buffer)
+        let own = Bundle.main.executablePath ?? ""
+        let support = (Self.socketPath as NSString).deletingLastPathComponent
+        let allowed = path == own || path.hasPrefix(support + "/env/") || path.hasPrefix("/opt/homebrew/Cellar/python")
+        if !allowed { log("rejected peer \(path)") }
+        return allowed
     }
 
     private func serve(_ client: Int32) {
