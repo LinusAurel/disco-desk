@@ -23,10 +23,9 @@ from functools import lru_cache
 from pathlib import Path
 
 import serial
+from probe_link import ProbeLink
 from pyocd.core.exceptions import Error as ProbeError
 from serial.tools import list_ports
-
-from probe_link import ProbeLink
 
 HOME = Path.home()
 CONFIG = HOME / "Library/Application Support/DiscoDesk"

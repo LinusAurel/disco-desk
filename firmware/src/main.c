@@ -251,8 +251,12 @@ static void tap_tile(int i, uint32_t now) {
         toast("Am Mac im Deck-Editor belegen", now);
         return;
     }
+    static uint32_t last[4];
     if (f->phase == FB_PENDING && now - f->since < 30000)
         return; /* a second fast tap would only queue the same switch */
+    if (last[i] && now - last[i] < 350)
+        return; /* a bounce or double tap right after a quick answer */
+    last[i] = now;
     *f = (Feedback){t->token, now, FB_PENDING, "", ""};
     char msg[48];
     snprintf(msg, sizeof msg, "TAP|%d|%lu|%d\n", i, (unsigned long)t->token, D.bank);
