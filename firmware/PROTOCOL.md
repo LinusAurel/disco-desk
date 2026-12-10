@@ -1,0 +1,46 @@
+# Deck protocol
+
+Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fields separated by `|`. The deck drops any line it cannot parse. With a debug probe attached the host reads the same lines from a mailbox in SDRAM (`LINK` at 0xC0200000, see `host/probe_link.py`) and can read the frame buffer directly.
+
+## Host to deck
+
+| Line | Meaning |
+|---|---|
+| `S\|HH:MM\|date\|session_pages` | clock, date text (`Do, 10. Dezember`), number of session pages |
+| `C\|minutes\|saver\|scene\|motion\|revision` | focus default, seconds until the clock, Nachtglas scene, reduce motion, config revision |
+| `T\|bank\|i\|token\|state\|hue\|icon\|title\|meta` | one tile; bank 0 is the start page, 1+ are session pages |
+| `R\|token\|ok\|title\|detail` | result of a tap, sent only after the switch was verified |
+| `L\|ms` | latency of the last verified switch |
+| `F\|state\|break\|total\|left\|blocks\|minutes` | focus state from the Mac or a restore after a deck restart |
+| `LOOK\|theme\|night\|face` | theme 0 Nachtglas, 1 Braun; night 0/1; Braun clock face 0 analog, 1 digits |
+| `LOCK\|1` / `LOCK\|0` | lock to the clock (taps and `G` ignored) / release; follows the Mac screen lock |
+| `DISPLAY\|0` / `DISPLAY\|1` | panel off until the next touch / on |
+| `MSG\|text` | short message in the header for 10 s |
+| `G\|page` | show a page: 0 start, 1 sessions, 2 focus, 3 clock |
+| `PING` | deck answers `DECK 3 LCD=… TOUCH=… TAPS=… PAGE=… FRAMES=… BANK=… FB=… F=…` |
+| `METRICS` | `METRICS\|count\|avg_us\|max_us\|frame_interval\|page` |
+| `FREEZE\|ms` | hold the current frame (for a clean frame read) |
+| `SIM\|x0\|y0\|x1\|y1\|ms` | replay a touch stroke in panel coordinates |
+
+## Deck to host
+
+| Line | Meaning |
+|---|---|
+| `HELLO DISCO-3` | after boot; the host then resends everything |
+| `TAP\|i\|token\|bank` | a tile was tapped |
+| `BANK\|n` | deck wants the tiles of session page n |
+| `FOCUS\|state\|break\|total\|left\|blocks\|minutes\|today` | focus changed on the deck |
+| `SCENE\|n` / `FACE\|n` | the user swiped the Nachtglas scene / Braun clock face |
+
+## Testing from a shell
+
+`host/deckctl.py` talks to the running host service over `host.sock`:
+
+```bash
+python3 host/deckctl.py '{"cmd":"send","line":"PING"}'
+python3 host/deckctl.py '{"cmd":"show","page":3}'
+python3 host/deckctl.py '{"cmd":"sim","x0":100,"y0":130,"x1":300,"y1":130,"ms":250}'
+python3 host/deckctl.py frame out.png
+```
+
+`send` passes only `PING`, `METRICS`, `C`, `MSG`, `DISPLAY` and `LOCK` through.
