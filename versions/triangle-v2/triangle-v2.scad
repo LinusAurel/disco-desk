@@ -1,0 +1,198 @@
+// STM32F746G-DISCO MB1191B, millimetres. Positive Y points toward CN14.
+part = "plate"; // [plate, shell, carrier, assembled]
+tilt = 35;
+mount_pitch = [122,72];
+window_size = [99,57.8];
+window_y = -2;
+usb_x = 44.37;
+$fn = 64;
+
+width = 136.8;
+port_face = 41.45;
+usb_z = -3.55;
+clip_shift = (144-width)/2;
+rear_y = 74.5;
+rear_draft = 0.51;
+origin_height = 43;
+face = 10.1;
+glass_clearance_plane = 8.15;
+split_z = 3.4;
+wall = 2.5;
+radius = 4;
+clip_y = [-9,15];
+
+module board_frame() {
+    translate([0,0,origin_height]) rotate([tilt,0,0]) children();
+}
+
+module rounded_slice(w,d,r,h=0.1) {
+    linear_extrude(h) offset(r=r) square([w-2*r,d-2*r],center=true);
+}
+
+module along_x(w) {
+    multmatrix([[0,0,1,0],[1,0,0,0],[0,1,0,0],[0,0,0,1]])
+        linear_extrude(w,center=true) children();
+}
+
+// Offset each plane by the radius before rounding, keeping the design faces tangent.
+module wedge(inset, fillet, bottom, face_z) {
+    rear = rear_y-(inset+fillet)*sqrt(1+rear_draft*rear_draft);
+    low = bottom+fillet;
+    intercept = origin_height+(face_z-fillet)/cos(tilt);
+    rear_top_z = (intercept+tan(tilt)*rear)/(1+rear_draft*tan(tilt));
+    nose = (low-intercept)/tan(tilt);
+    minkowski() {
+        along_x(width-2*(inset+fillet)) polygon([
+            [nose,low],[rear-rear_draft*low,low],[rear-rear_draft*rear_top_z,rear_top_z]]);
+        if (inset==0) rotate([tilt,0,0]) rotate_extrude($fn=48)
+            polygon(concat([[0,-fillet]],
+                [for (a=[-82.5:7.5:45]) [fillet*cos(a),fillet*sin(a)]],
+                [[fillet*(sqrt(2)-1),fillet],[0,fillet]]));
+        else sphere(r=fillet,$fn=48);
+    }
+}
+
+module port_pad(start, size, end_size, length) {
+    board_frame() translate([usb_x,start,usb_z]) rotate([-90,0,0])
+        linear_extrude(length,scale=[end_size[0]/size[0],end_size[1]/size[1]])
+            offset(r=2) square([size[0]-4,size[1]-4],center=true);
+}
+
+module openings() {
+    board_frame() hull()
+        for (v=[[glass_clearance_plane-0.4,0],[face+0.3,2.4]])
+            translate([0,window_y,v[0]])
+                rounded_slice(window_size[0]+v[1],window_size[1]+v[1],1+v[1]/2);
+    board_frame() {
+        // Internal lead-in clears CN14 as the shell descends vertically.
+        translate([usb_x-5.12,37,-9.6]) cube([10.24,4.02,7.13]);
+        // Only the metal nose passes through this aperture.
+        translate([usb_x,75,usb_z]) rotate([90,0,0])
+            rounded_slice(9.8,5.8,0.75,43);
+    }
+    // A solid recess floor supports the small socket opening.
+    port_pad(port_face,[13.6,10.2],[15.4,12.0],10);
+
+}
+
+module shell() {
+    difference() {
+        intersection() {
+            wedge(0,radius,1.35,face+0.14);
+            translate([-100,-100,split_z]) cube([200,200,130]);
+            board_frame() translate([-115,-140,face-150]) cube([230,280,150]);
+        }
+        difference() {
+            intersection() {
+                wedge(wall,1.5,-16,glass_clearance_plane);
+                // Keep the nose solid down to the mating face.
+                translate([-100,-64,-20]) cube([200,180,160]);
+            }
+            // Retain a continuous skin behind the shallow exterior pad.
+            port_pad(port_face-1,[16,12.6],[18,14.6],10);
+        }
+        openings();
+        for (side=[-1,1],y=clip_y)
+            scale([side,1,1]) translate([69.15-clip_shift,y-4.25,14.4]) cube([1.62,8.5,4.2]);
+    }
+    // Stops touch the PCB edge only if lifted; the flex cable stays clear.
+    board_frame() for (side=[-1,1],y=[-28.3,28.3])
+        translate([side*62-1.6,y-1.35,1.05]) cube([3.2,2.7,7.4]);
+}
+
+module carrier_plate() {
+    rear_edge = rear_y - rear_draft*split_z - 0.55;
+    nose_center_z = 1.35+radius;
+    nose_center_y = (nose_center_z-origin_height-(face+0.14-radius)/cos(tilt))/tan(tilt);
+    front_edge = nose_center_y-sqrt(radius*radius-pow(split_z-nose_center_z,2))+0.55;
+    mid = (rear_edge+front_edge)/2;
+    depth = rear_edge-front_edge;
+    hull() {
+        translate([0,mid,0]) rounded_slice(width-3,depth-1.5,4);
+        translate([0,mid,1.2]) rounded_slice(width-1,depth,4);
+        translate([0,mid,split_z-0.1]) rounded_slice(width-1,depth,4);
+    }
+}
+
+function world_y(y,z) = y*cos(tilt)-z*sin(tilt);
+module pad(x,y,z,r,h=0.2) {
+    board_frame() translate([x,y,z]) cylinder(h=h,r=r);
+}
+
+module seat(x,y) {
+    difference() {
+        translate([x,0,0]) {
+            // Ruled transition from a level base to a tilted annular seat.
+            n=64;
+            pts=[for (k=[0:2],i=[0:n-1]) let(a=360*i/n,
+                r=k==0 ? 5.8 : 5.6, v=y+r*sin(a), h=k==1 ? -19.5 : -1.6)
+                [r*cos(a),k==0 ? world_y(y,-18.5)+r*sin(a) : world_y(v,h),
+                 k==0 ? 2.9 : origin_height+v*sin(tilt)+h*cos(tilt)]];
+            polyhedron(pts,concat([[for(i=[0:n-1]) i]],
+                [for(k=[0:1],i=[0:n-1]) each
+                    [[k*n+i,(k+1)*n+i,(k+1)*n+(i+1)%n],
+                     [k*n+i,(k+1)*n+(i+1)%n,k*n+(i+1)%n]]],
+                [[for(i=[n-1:-1:0]) 2*n+i]]));
+        }
+        pad(x,y,-19.1,4.55,19);
+    }
+}
+
+// Locate the board on its cut edges independently of spacer diameter.
+module edge_guide(x,side) {
+    board_frame() translate([x,0,0]) scale([1,side,1]) difference() {
+        union() {
+            translate([-1.9,39.1,-4.2]) cube([3.8,2.73,2.45]);
+            translate([-1.9,40.28,-3.3]) cube([3.8,1.55,4.1]);
+        }
+        translate([0,36,-20]) cylinder(h=19,r=4.55);
+    }
+}
+
+module spring_clip() {
+    rotate([90,0,0]) linear_extrude(8,center=true)
+        offset(r=0.23) offset(delta=-0.23)
+            polygon([[66.8,2.7],[69.1,2.7],[69.1,4],[68.98,5.1],
+                     [68.98,14.65],[70.03,15.2],[70.03,15.85],
+                     [68.65,18.3],[67.55,18.3],[67.55,5.2],
+                     [67.35,4.3],[66.8,3.8]]);
+}
+
+module carrier_body() {
+    union() {
+        difference() {
+            carrier_plate();
+            // Narrow underside air channels reach the open perimeter on a flat desk.
+            for (x=[-36,-24,24,36],s=[-1,1]) {
+                translate([x-1.6,s>0 ? 49 : -79,-0.1]) cube([3.2,32,1.1]);
+                translate([x-1.6,s>0 ? 49 : -55,-0.1]) cube([3.2,6,3.8]);
+            }
+            // Straight shim access between each latch and side wall, from below.
+            for (s=[-1,1],y=clip_y)
+                scale([s,1,1]) translate([65.55,y-4.4,-0.1]) cube([1.15,8.8,3.7]);
+        }
+        intersection() {
+            translate([0,0,45]) cube([width-2*(wall+0.38),150,90],center=true);
+            union() for (x=[-mount_pitch[0]/2,mount_pitch[0]/2],y=[-mount_pitch[1]/2,mount_pitch[1]/2])
+                seat(x,y);
+        }
+        for (x=[-61,61],s=[-1,1]) edge_guide(x,s);
+        for (s=[-1,1],y=clip_y) scale([s,1,1]) translate([-clip_shift,y,0]) spring_clip();
+    }
+}
+
+module carrier() {
+    difference() {
+        carrier_body();
+        // Keep the CN10 housing and its soldered pins clear of the seat.
+        board_frame() translate([-56.25,23.4,-7.2]) cube([10.1,18.3,7]);
+    }
+}
+
+module face_down() {
+    translate([0,0,face]) rotate([180-tilt,0,0]) translate([0,0,-origin_height]) shell();
+}
+if (part=="assembled") { shell(); carrier(); }
+else if (part=="carrier") carrier();
+else if (part=="shell") face_down();
+else { render() carrier(); translate([0,147,0]) render() face_down(); }
