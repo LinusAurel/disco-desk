@@ -12,9 +12,9 @@ Drei Teile arbeiten zusammen:
 
 - **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt – am Mac entsperren, dann erneut tippen“ oder „Sitzung beendet – Tippen setzt sie in Terminal fort“.
 - **Sitzungen**: alle offenen Claude-Code- und Codex-Sitzungen, nach Startzeit sortiert, damit Plätze stabil bleiben. Gleich beginnende Titel werden über den unterscheidenden Teil gekürzt. Senkrecht wischen blättert.
-- **Fokus**: großer Restzeit-Countdown, „endet HH:MM“. Start, Pause und Weiter liegen auf der großen Taste; „Fertig · halten“ schließt den Block nach einer Sekunde Halten ab und zählt ihn. Der Block läuft auf dem Board weiter, auch ohne Mac. Startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
-- **Ruhe**: Verbindung, letzter Wechsel, Fokusblöcke heute und der Zugang zum Ambient-Modus.
-- **Ambient** startet nach der eingestellten Zeit (Standard 2 min): Lichtlinie, Orbit, Relief oder Aurora mit dezenter Uhr, während eines Fokusblocks mit der Restzeit. Die erste Berührung weckt nur das Display. „Bewegung reduzieren“ schaltet Überblendungen ab.
+- **Fokus**: großer Restzeit-Countdown, „endet HH:MM“. Start, Pause und Weiter liegen auf der breiten Taste links; „Fertig“ rechts daneben schließt den Block nach einer Sekunde Halten ab und zählt ihn. Nach dem Block bietet das Deck „Neuer Block“ oder „Kurze Pause“ an. Der Block läuft auf dem Board weiter, auch ohne Mac. Startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
+- **Ruhe**: Verbindung, letzter Wechsel, Fokusblöcke heute und der Zugang zum Ruhebild.
+- **Ruhebild** startet nach der eingestellten Zeit (Standard 2 min): Lichtlinie, Orbit, Relief oder Aurora mit dezenter Uhr, während eines Fokusblocks mit der Restzeit. Die erste Berührung weckt nur das Display. „Bewegung reduzieren“ schaltet Überblendungen ab.
 
 Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „offline“ und meldet Tipps sofort als „Mac nicht verbunden“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
 
@@ -22,7 +22,7 @@ Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbin
 
 - **Deck** (⌘1): Vorschau der Startseite in Originalgröße (1:1, umschaltbar auf 2×), gezeichnet vom selben C-Code wie die Firmware. Platz in der Vorschau anklicken, Belegung wählen (Sitzung, App, Kurzbefehl, Link oder frei), mit ⌘← / ⌘→ verschieben und mit „Am Mac testen“ (⌘T) genau so auslösen, wie das Board es täte. ⌘S speichert. Links unten steht, ob die Einstellung ungespeichert, nur lokal gespeichert oder auf dem Board bestätigt ist.
 - **Fokus** (⌘2): Blocklänge und Fernbedienung des laufenden Blocks.
-- **Ambient** (⌘3): Szene, Ruhezeit, „Bewegung reduzieren“, „Auf dem Deck zeigen“.
+- **Ruhebild** (⌘3): Szene, Ruhezeit, „Bewegung reduzieren“, „Auf dem Deck zeigen“.
 - **Zustand** (⌘4): Verbindung, letzter Wechsel mit Dauer, Berechtigungen des Agenten.
 
 Einstellungen und Status liegen in `~/Library/Application Support/DiscoDesk/` (`deck.json`, `status.json`, `host-state.json`). Unbekannte Schlüssel in `deck.json` bleiben erhalten.

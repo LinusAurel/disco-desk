@@ -108,7 +108,7 @@ struct DeckPreview: View {
 // MARK: shell
 
 enum Section: String, CaseIterable, Identifiable {
-    case deck = "Deck", focus = "Fokus", ambient = "Ambient", state = "Zustand"
+    case deck = "Deck", focus = "Fokus", ambient = "Ruhebild", state = "Zustand"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -360,7 +360,7 @@ struct FocusPane: View {
                             Button("Fertig") { model.focus("finish") }.help("Schließt den Block ab und zählt ihn")
                         case 3:
                             Button("Neuer Block") { model.focus("start") }.buttonStyle(.borderedProminent).tint(Ink.amber)
-                            Button("5 min Pause") { model.focus("break") }
+                            Button("Kurze Pause · 5 min") { model.focus("break") }
                         default:
                             Button("Start") { model.focus("start") }.buttonStyle(.borderedProminent).tint(Ink.amber).keyboardShortcut(.return, modifiers: .command)
                         }
@@ -390,7 +390,7 @@ struct AmbientPane: View {
                           (2, "Aurora", "Polarlicht über dem Horizont.")]
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Ambient").font(Ink.font(26, .semibold))
+            Text("Ruhebild").font(Ink.font(26, .semibold))
             HStack(alignment: .top, spacing: 24) {
                 DeckPreview(model: model, page: 4, selectable: false)
                 VStack(alignment: .leading, spacing: 10) {
@@ -410,7 +410,7 @@ struct AmbientPane: View {
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
-                    Picker("Ambient nach", selection: $model.saverSeconds) {
+                    Picker("Ruhebild nach", selection: $model.saverSeconds) {
                         Text("30 s").tag(30); Text("1 min").tag(60); Text("2 min").tag(120); Text("5 min").tag(300); Text("Nie").tag(0)
                     }
                     Toggle("Bewegung reduzieren", isOn: $model.reduceMotion)
