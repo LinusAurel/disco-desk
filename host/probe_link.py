@@ -1,6 +1,7 @@
 """Line transport over the board's ST-LINK debug probe, with no reset or flash writes."""
 
 import time
+
 from pyocd.core.helpers import ConnectHelper
 
 BASE = 0xC0200000
