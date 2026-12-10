@@ -882,6 +882,7 @@ class Deck:
     def on_focus(self, parts):
         st, brk, total, left, blocks, minutes = map(int, parts[1:7])
         today = dt.date.today().isoformat()
+        focused = int(parts[7]) if len(parts) > 7 and parts[7].isdigit() else None
         f = {
             "state": st,
             "break": brk,
@@ -893,6 +894,8 @@ class Deck:
             "day": today,
             "at": time.time(),
         }
+        if focused is not None:
+            f["todayMinutes"] = focused // 60
         self.state["focus"] = f
         self.save_state()
         self.dnd_tick()
@@ -927,7 +930,7 @@ class Deck:
             self.state["dndActive"] = self.dnd.active
             self.save_state()
 
-    def focus_command(self, action):
+    def focus_command(self, action, minutes=None):
         f = dict(
             self.state.get("focus")
             or {
@@ -941,6 +944,8 @@ class Deck:
         )
         if f["state"] == 1 and f.get("endsAt"):
             f["left"] = max(0, int(f["endsAt"] - time.time()))
+        if minutes in (15, 25, 50, 90):
+            f["minutes"] = minutes
         if action == "start":
             f.update(
                 state=1, total=f["minutes"] * 60, left=f["minutes"] * 60, **{"break": 0}
@@ -1113,7 +1118,10 @@ class Deck:
         """Commands from the Mac app over host.sock; run on the link thread."""
         op = cmd.get("cmd")
         if op == "focus":
-            self.focus_command(cmd.get("action", ""))
+            minutes = cmd.get("minutes")
+            self.focus_command(
+                cmd.get("action", ""), int(minutes) if minutes is not None else None
+            )
         elif op == "show":
             self.send(f"G|{int(cmd.get('page', 0))}")
         elif op == "sim":
