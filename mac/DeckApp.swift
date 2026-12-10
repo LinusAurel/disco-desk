@@ -4,6 +4,15 @@ import SwiftUI
 @main enum Entry {
     static func main() {
         if CommandLine.arguments.contains("--agent") { AgentServer().run() }
+        // --host PROGRAM ARGS: the launch agent starts the Python host through the app, so macOS
+        // lists it under Disco Desk in Login Items instead of as a separate entry.
+        if let i = CommandLine.arguments.firstIndex(of: "--host"), CommandLine.arguments.count > i + 1 {
+            let argv = Array(CommandLine.arguments[(i + 1)...])
+            var cargs = argv.map { strdup($0) } + [nil]
+            execv(argv[0], &cargs)
+            perror("execv")
+            exit(1)
+        }
         Mona.register()
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.count > i + 1 {
             MainActor.assumeIsolated { Snapshot.run(to: CommandLine.arguments[i + 1]) }
