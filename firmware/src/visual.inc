@@ -1,4 +1,5 @@
-/* Disco Desk interface, "Nachtglas": a night ground with soft coloured haze, glass tiles,
+/* Disco Desk interface. Two looks share the state and touch ids below: "Braun" (braun.inc) and
+   "Nachtglas", defined here: a night ground with soft coloured haze, glass tiles,
    coral for what waits, amber for focus, cyan for work in progress, mint for confirmed.
    Shared by firmware and the Mac preview; reads only the Deck state D. */
 
@@ -790,7 +791,7 @@ static void ambient_paint(void) {
 }
 
 /* ---- touch targets: the layout above is the only place they are defined ---- */
-static int ui_hit(int x, int y) {
+static int glass_hit(int x, int y) {
     if (D.page == PAGE_AMBIENT)
         return -1;
     int break_shown = D.page == PAGE_FOCUS && D.f_break && D.f_state == F_RUNNING;
@@ -831,7 +832,7 @@ static int ui_hit(int x, int y) {
 }
 
 /* ---- entry ------------------------------------------------------------- */
-static void paint_page(int page) {
+static void glass_paint_page(int page) {
     if (page == PAGE_AMBIENT) {
         ambient_paint();
         return;
@@ -844,22 +845,34 @@ static void paint_page(int page) {
         ui_dots(page, PAGE_COUNT, DOTS_Y + 8);
 }
 
-/* Transitions dissolve through night: 360 ms out, 360 ms in; wake is a quick 220 ms rise. */
+/* ---- themes: Nachtglas above, Braun in braun.inc; D.theme picks one ------ */
+#include "braun.inc"
+static int ui_hit(int x, int y) { return D.theme == THEME_BRAUN ? braun_hit(x, y) : glass_hit(x, y); }
+static void paint_page(int page) {
+    if (D.theme == THEME_BRAUN)
+        braun_paint_page(page);
+    else
+        glass_paint_page(page);
+}
+static unsigned ui_ground(void) { return D.theme == THEME_BRAUN ? b_pals[D.night ? 1 : 0].bg : C_BG; }
+
+/* Transitions dissolve through the ground: 360 ms out, 360 ms in; wake is a quick 220 ms rise. */
 static void paint(void) {
     uint32_t t = D.ms - D.trans_start;
+    unsigned ground = ui_ground();
     if (D.trans == 1 && ui_motion() && t < 720) {
         if (t < 360) {
             paint_page(D.trans_from);
-            fade_frame(C_BG, t * 256 / 360);
+            fade_frame(ground, t * 256 / 360);
         } else {
             paint_page(PAGE_AMBIENT);
-            fade_frame(C_BG, (720 - t) * 256 / 360);
+            fade_frame(ground, (720 - t) * 256 / 360);
         }
         return;
     }
     if (D.trans == 2 && ui_motion() && t < 220) {
         paint_page(D.page);
-        fade_frame(C_BG, (220 - t) * 256 / 220);
+        fade_frame(ground, (220 - t) * 256 / 220);
         return;
     }
     D.trans = 0;

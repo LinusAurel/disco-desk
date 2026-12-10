@@ -110,7 +110,7 @@ struct HealthPane: View {
             let sorted = items.filter { $0.level == .problem } + items.filter { $0.level != .problem }
             VStack(spacing: 0) {
                 ForEach(Array(sorted.enumerated()), id: \.element.id) { n, item in
-                    if n > 0 { Rectangle().fill(.white.opacity(0.06)).frame(height: 1).padding(.leading, 52) }
+                    if n > 0 { Rectangle().fill(Ink.rule).frame(height: 1).padding(.leading, 52) }
                     HealthRow(item: item, primary: n == 0)
                 }
             }

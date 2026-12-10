@@ -1,7 +1,7 @@
 """Generate alpha masks for the deck from Mona Sans (OFL, tools/fonts), using Pillow.
 
 Usage: uv run --with pillow python tools/make_font.py
-Text faces use the normal width; numeral faces use the widest, lightest cut.
+Text faces use the normal width; numeral faces use a wide, light cut.
 """
 
 from pathlib import Path
@@ -23,6 +23,12 @@ FACES = [  # (size, glyph set, width axis, weight axis)
     (46, NUM, 125, 260),
     (62, NUM, 125, 220),
     (76, NUM, 125, 200),
+    # Braun theme: one text weight for headers and keys, numerals in a narrower, lighter cut
+    (14, TEXT, 100, 600),
+    (22, NUM, 112, 400),
+    (32, NUM, 112, 300),
+    (100, NUM, 112, 250),
+    (136, NUM, 112, 220),
 ]
 
 

@@ -1,4 +1,5 @@
 import AppKit
+import MapKit
 import Foundation
 import SwiftUI
 
@@ -57,6 +58,34 @@ struct TileSpec: Equatable, Identifiable {
     }
 }
 
+/// The place whose sunrise and sunset switch Braun between day and night; stored in deck.json under "location".
+struct Place: Equatable, Identifiable {
+    var name: String
+    var lat: Double
+    var lon: Double
+    var detail = ""     // region and country, shown in search results only
+    var id: String { "\(name)|\(lat)|\(lon)" }
+
+    static let berlin = Place(name: "Berlin", lat: 52.52, lon: 13.405)
+
+    init(name: String, lat: Double, lon: Double, detail: String = "") {
+        self.name = name; self.lat = lat; self.lon = lon; self.detail = detail
+    }
+    init?(_ d: [String: Any]?) {
+        guard let d, let name = d["name"] as? String, let lat = (d["lat"] as? NSNumber)?.doubleValue,
+              let lon = (d["lon"] as? NSNumber)?.doubleValue else { return nil }
+        self.init(name: name, lat: lat, lon: lon)
+    }
+    var json: [String: Any] { ["name": name, "lat": (lat * 1e4).rounded() / 1e4, "lon": (lon * 1e4).rounded() / 1e4] }
+    static func == (a: Place, b: Place) -> Bool { a.name == b.name && a.lat == b.lat && a.lon == b.lon }
+
+    /// "52,52° N · 13,41° O"
+    var coordinates: String {
+        let f = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(2))
+        return "\(abs(lat).formatted(f))° \(lat >= 0 ? "N" : "S") · \(abs(lon).formatted(f))° \(lon >= 0 ? "O" : "W")"
+    }
+}
+
 // MARK: live state from status.json, parsed defensively: the host adds keys over time
 
 struct LiveTile { var title = "", meta = "", state = "IDLE", hue = 255, icon = "app" }
@@ -74,6 +103,12 @@ struct LiveDND {
     var lastError = ""
 }
 
+/// What the host derived for the look: the effective night and today's sun times.
+struct LiveAppearance {
+    var theme = "", setting = "", sunrise = "", sunset = "", location = ""
+    var night: Bool?
+}
+
 struct LiveStatus {
     var updated: Double = 0
     var online = false
@@ -85,6 +120,7 @@ struct LiveStatus {
     var tiles: [LiveTile] = []
     var sessions: [LiveSession] = []
     var dnd: LiveDND?
+    var appearance: LiveAppearance?
 
     init() {}
     init(_ d: [String: Any]) {
@@ -116,6 +152,10 @@ struct LiveStatus {
             dnd = LiveDND(enabled: n["enabled"] as? Bool ?? true, shortcuts: str(n["shortcuts"]), active: n["active"] as? Bool ?? false,
                           lastError: str(n["last_error"] ?? n["lastError"]))
         }
+        if let a = d["appearance"] as? [String: Any] {
+            appearance = LiveAppearance(theme: str(a["theme"]), setting: str(a["setting"]), sunrise: str(a["sunrise"]),
+                                        sunset: str(a["sunset"]), location: str(a["location"]), night: a["night"] as? Bool)
+        }
     }
 
     /// "DECK 3 LCD=…" → "3"
@@ -128,7 +168,7 @@ struct LiveStatus {
 enum Sync: Equatable { case saving, board, pending, offline }
 
 enum Section: String, CaseIterable, Identifiable {
-    case overview = "Überblick", start = "Startseite", focus = "Fokus", clock = "Uhr", health = "Zustand"
+    case overview = "Überblick", start = "Startseite", focus = "Fokus", clock = "Uhr", health = "Zustand", look = "Darstellung"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -137,6 +177,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .focus: "circle.dashed"
         case .clock: "moon.stars"
         case .health: "stethoscope"
+        case .look: "circle.lefthalf.filled"
         }
     }
     var file: String {
@@ -146,6 +187,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .focus: "fokus"
         case .clock: "uhr"
         case .health: "zustand"
+        case .look: "darstellung"
         }
     }
 }
@@ -157,6 +199,8 @@ enum DeckPage: Int, CaseIterable {
 }
 
 let sceneNames = ["Orbit", "Relief", "Aurora", "Lichtlinie", "Sternbahnen", "Gezeiten", "Dämmerung", "Pendel", "Glut", "Regenglas"]
+/// Braun clock faces, in the firmware's order (BRAUN_FACES).
+let faceNames = ["Zeiger", "Ziffern"]
 let focusLengths = [15, 25, 50, 90]
 let dndOn = "Disco Desk Fokus an"
 let dndOff = "Disco Desk Fokus aus"
@@ -167,6 +211,10 @@ let dndOff = "Disco Desk Fokus aus"
     @Published var scene = 3
     @Published var reduceMotion = false
     @Published var dndEnabled = true
+    @Published var theme = "braun"          // "braun" or "nachtglas"
+    @Published var appearance = "auto"      // "auto", "day" or "night"
+    @Published var face = 0                 // Braun clock face
+    @Published var location = Place.berlin
     @Published var selected = 0
     @Published var section: Section = .overview
     @Published var previewPage: DeckPage = .start
@@ -184,6 +232,10 @@ let dndOff = "Disco Desk Fokus aus"
     @Published var link = ""
     @Published var dropTarget: Int? = nil
     @Published var hovered: String? = nil
+    @Published var placeQuery = ""
+    @Published var places: [Place] = []
+    @Published var placeSearching = false
+    @Published var placeMessage = ""
     var snapshot = false
 
     let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -191,7 +243,8 @@ let dndOff = "Disco Desk Fokus aus"
     private var stored: [String: Any] = [:]
     private var storedStamp: Date?
     private var savedAt: Date?
-    private var history: [[TileSpec]] = []
+    private var history: [Undoable] = []
+    private var geocoding: MKGeocodingRequest?
     private var ticker: Timer?
     private var labelSave: DispatchWorkItem?
 
@@ -219,6 +272,11 @@ let dndOff = "Disco Desk Fokus aus"
         scene = stored["scene"] as? Int ?? 3
         reduceMotion = stored["reduceMotion"] as? Bool ?? false
         dndEnabled = stored["focusDnd"] as? Bool ?? true
+        theme = stored["theme"] as? String == "nachtglas" ? "nachtglas" : "braun"
+        let look = stored["appearance"] as? String ?? "auto"
+        appearance = ["auto", "day", "night"].contains(look) ? look : "auto"
+        face = min(max(stored["face"] as? Int ?? 0, 0), faceNames.count - 1)
+        location = Place(stored["location"] as? [String: Any]) ?? .berlin
     }
 
     /// The deck can change the scene by swiping; the host writes that back into deck.json.
@@ -239,6 +297,10 @@ let dndOff = "Disco Desk Fokus aus"
         next["scene"] = scene
         next["reduceMotion"] = reduceMotion
         next["focusDnd"] = dndEnabled
+        next["theme"] = theme
+        next["appearance"] = appearance
+        next["face"] = face
+        next["location"] = location.json
         next["version"] = 3
         guard !NSDictionary(dictionary: next).isEqual(to: stored) else { return }
         next["revision"] = UUID().uuidString
@@ -260,10 +322,15 @@ let dndOff = "Disco Desk Fokus aus"
         return status?.synced == revision ? .board : .pending
     }
 
-    // MARK: start tiles
+    // MARK: undo, shared by the start tiles and the look
+
+    /// The settings ⌘Z restores.
+    private struct Undoable {
+        var tiles: [TileSpec], theme: String, appearance: String, location: Place
+    }
 
     private func remember() {
-        history.append(tiles)
+        history.append(Undoable(tiles: tiles, theme: theme, appearance: appearance, location: location))
         if history.count > 30 { history.removeFirst() }
         canUndo = true
     }
@@ -290,7 +357,10 @@ let dndOff = "Disco Desk Fokus aus"
 
     func undo() {
         guard let last = history.popLast() else { return }
-        tiles = last
+        tiles = last.tiles
+        theme = last.theme
+        appearance = last.appearance
+        location = last.location
         canUndo = !history.isEmpty
         save()
     }
@@ -307,6 +377,63 @@ let dndOff = "Disco Desk Fokus aus"
     func setSaver(_ s: Int) { saverSeconds = s; save() }
     func setReduceMotion(_ on: Bool) { reduceMotion = on; save() }
     func setDnd(_ on: Bool) { dndEnabled = on; save() }
+
+    // MARK: look
+
+    func setTheme(_ t: String) { guard t != theme else { return }; remember(); theme = t; save() }
+    func setAppearance(_ a: String) { guard a != appearance else { return }; remember(); appearance = a; save() }
+    func setFace(_ n: Int) { face = n; save() }
+    func setLocation(_ p: Place) {
+        guard p != location else { return }
+        remember()
+        location = Place(name: p.name, lat: p.lat, lon: p.lon)
+        places = []
+        placeQuery = ""
+        save()
+    }
+
+    /// Forward geocoding through MapKit (CLGeocoder is deprecated since macOS 26): it needs no location
+    /// permission and never asks for the Mac's position.
+    func searchPlaces() {
+        let q = placeQuery.trimmingCharacters(in: .whitespaces)
+        geocoding?.cancel()
+        guard !q.isEmpty, let request = MKGeocodingRequest(addressString: q) else { places = []; placeMessage = ""; return }
+        request.preferredLocale = Locale(identifier: "de_DE")
+        geocoding = request
+        placeSearching = true
+        placeMessage = ""
+        request.getMapItems { items, _ in
+            MainActor.assumeIsolated {
+                guard self.geocoding === request else { return }
+                self.placeSearching = false
+                self.places = (items ?? []).map { item in
+                    let r = item.addressRepresentations
+                    let name = r?.cityName ?? item.name ?? q
+                    let detail = [r?.regionName].compactMap { $0 }.filter { $0 != name }.joined(separator: ", ")
+                    let c = item.location.coordinate
+                    return Place(name: name, lat: c.latitude, lon: c.longitude, detail: detail)
+                }
+                self.placeMessage = self.places.isEmpty ? "Kein Ort gefunden. Schreibweise prüfen oder eine größere Stadt in der Nähe wählen." : ""
+            }
+        }
+    }
+
+    /// The deck's look as the firmware numbers it: 0 nachtglas, 1 braun.
+    var deckTheme: Int { theme == "nachtglas" ? 0 : 1 }
+
+    /// Night right now: fixed by the setting, in auto from the host's sun times; until the host has
+    /// computed them, the Mac's own light or dark appearance stands in.
+    var night: Bool {
+        switch appearance {
+        case "day": return false
+        case "night": return true
+        default:
+            if let a = status?.appearance, a.setting == "auto", let n = a.night { return n }
+            return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        }
+    }
+
+    var look: Look { theme == "nachtglas" ? .glass : night ? .braunNight : .braunDay }
 
     // MARK: live state
 

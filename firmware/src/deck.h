@@ -6,6 +6,8 @@
 enum { PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_AMBIENT, PAGE_COUNT };
 enum { FB_NONE, FB_PENDING, FB_OK, FB_ERR, FB_OFFLINE };
 enum { F_READY, F_RUNNING, F_PAUSED, F_DONE };
+enum { THEME_GLASS, THEME_BRAUN, THEME_COUNT };
+#define BRAUN_FACES 2 /* clock faces of the Braun theme: 0 hands, 1 digits */
 enum { ICON_TERMINAL, ICON_DESKTOP, ICON_CODEX, ICON_APP, ICON_SHORTCUT, ICON_LINK, ICON_EMPTY };
 
 typedef struct {
@@ -36,6 +38,7 @@ typedef struct {
     int f_state, f_break, f_total, f_left, f_minutes, f_hold, f_blocks, f_end_known;
     int f_today, f_last; /* focused seconds today; minutes of the block that just ended */
     uint32_t scene_at;   /* when the scene last changed on the deck, to name it briefly */
+    int theme, night, face; /* look: THEME_*, night palette (Braun only), Braun clock face */
     char f_end[6];
     /* animation: ms clock, transition start and kind (0 none, 1 to ambient, 2 wake) */
     uint32_t ms, trans_start;

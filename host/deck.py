@@ -5,8 +5,11 @@ Disco Desk agent (which owns the macOS permissions and verifies the switch) and 
 """
 
 import argparse
+import ctypes
+import ctypes.util
 import datetime as dt
 import json
+import math
 import os
 import queue
 import re
@@ -425,6 +428,87 @@ def valid_scene(value, fallback=DEFAULT_SCENE):
     return fallback
 
 
+THEMES = ("nachtglas", "braun")
+FACES = 2
+DEFAULT_LOCATION = {"name": "Berlin", "lat": 52.52, "lon": 13.405}
+
+
+def sun_times(day, lat, lon):
+    """Local sunrise and sunset (NOAA approximation, about a minute off); None in polar day or night."""
+    n = day.timetuple().tm_yday
+    g = 2 * math.pi / 365 * (n - 1)
+    eqt = 229.18 * (
+        0.000075
+        + 0.001868 * math.cos(g)
+        - 0.032077 * math.sin(g)
+        - 0.014615 * math.cos(2 * g)
+        - 0.040849 * math.sin(2 * g)
+    )
+    decl = (
+        0.006918
+        - 0.399912 * math.cos(g)
+        + 0.070257 * math.sin(g)
+        - 0.006758 * math.cos(2 * g)
+        + 0.000907 * math.sin(2 * g)
+        - 0.002697 * math.cos(3 * g)
+        + 0.00148 * math.sin(3 * g)
+    )
+    phi = math.radians(lat)
+    cos_h = (
+        math.cos(math.radians(90.833)) / (math.cos(phi) * math.cos(decl))
+    ) - math.tan(phi) * math.tan(decl)
+    if not -1 <= cos_h <= 1:
+        return None
+    h = math.degrees(math.acos(cos_h))
+    midnight = dt.datetime(day.year, day.month, day.day, tzinfo=dt.UTC)
+    rise = midnight + dt.timedelta(minutes=720 - 4 * (lon + h) - eqt)
+    fall = midnight + dt.timedelta(minutes=720 - 4 * (lon - h) - eqt)
+    return rise.astimezone().replace(tzinfo=None), fall.astimezone().replace(
+        tzinfo=None
+    )
+
+
+def appearance(config, now=None):
+    """The look the deck should show right now, from the user's settings."""
+    now = now or dt.datetime.now()
+    theme = config.get("theme") if config.get("theme") in THEMES else "braun"
+    setting = (
+        config.get("appearance")
+        if config.get("appearance") in ("auto", "day", "night")
+        else "auto"
+    )
+    loc = config.get("location") if isinstance(config.get("location"), dict) else {}
+    try:
+        lat, lon = float(loc["lat"]), float(loc["lon"])
+        name = str(loc.get("name") or "")
+    except (KeyError, TypeError, ValueError):
+        lat, lon, name = (
+            DEFAULT_LOCATION["lat"],
+            DEFAULT_LOCATION["lon"],
+            DEFAULT_LOCATION["name"],
+        )
+    sun = sun_times(now.date(), lat, lon)
+    if setting == "auto":
+        night = (
+            not (sun and sun[0] <= now < sun[1]) if sun else now.month in (11, 12, 1)
+        )
+    else:
+        night = setting == "night"
+    try:
+        face = int(config.get("face", 0)) % FACES
+    except (TypeError, ValueError):
+        face = 0
+    return {
+        "theme": theme,
+        "setting": setting,
+        "night": night,
+        "face": face,
+        "sunrise": f"{sun[0]:%H:%M}" if sun else None,
+        "sunset": f"{sun[1]:%H:%M}" if sun else None,
+        "location": name,
+    }
+
+
 class FocusMode:
     """Switches macOS Do Not Disturb with two Shortcuts, only while the host itself set it.
 
@@ -702,6 +786,45 @@ class Model:
         return tiles + [self.tile({})] * (4 - len(tiles))
 
 
+# ---- screen lock ---------------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def _cg():
+    cg = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreGraphics"))
+    cf = ctypes.cdll.LoadLibrary(ctypes.util.find_library("CoreFoundation"))
+    cg.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_char_p,
+        ctypes.c_uint32,
+    ]
+    cf.CFDictionaryGetValue.restype = ctypes.c_void_p
+    cf.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    cf.CFBooleanGetValue.restype = ctypes.c_bool
+    cf.CFBooleanGetValue.argtypes = [ctypes.c_void_p]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    key = cf.CFStringCreateWithCString(None, b"CGSSessionScreenIsLocked", 0x08000100)
+    return cg, cf, key
+
+
+def mac_screen_locked():
+    """True while the login window covers the session, None if it cannot be read."""
+    try:
+        cg, cf, key = _cg()
+        info = cg.CGSessionCopyCurrentDictionary()
+        if not info:
+            return None
+        try:
+            value = cf.CFDictionaryGetValue(info, key)
+            return bool(value) and cf.CFBooleanGetValue(value)
+        finally:
+            cf.CFRelease(info)
+    except (OSError, AttributeError):
+        return None
+
+
 # ---- agent -----------------------------------------------------------------
 
 
@@ -773,6 +896,9 @@ class Deck:
         self.synced = ""
         self.last_switch = self.state.get("lastSwitch")
         self.dnd = FocusMode()
+        self.theme_line = ""
+        self.look = None
+        self.locked = None
         self.dnd.active = bool(self.state.get("dndActive"))  # survives a host restart
         self.dnd.refresh()
 
@@ -899,6 +1025,39 @@ class Deck:
         self.state["focus"] = f
         self.save_state()
         self.dnd_tick()
+
+    def push_lock(self, force=False):
+        """The deck locks to the clock while the Mac screen is locked."""
+        locked = mac_screen_locked()
+        if locked is None:
+            return
+        if force or locked != self.locked:
+            self.locked = locked
+            self.send(f"LOCK|{int(locked)}")
+            log(f"deck {'locked' if locked else 'unlocked'} with the Mac")
+
+    def push_theme(self, force=False):
+        look = appearance(self.config)
+        line = f"LOOK|{THEMES.index(look['theme'])}|{int(look['night'])}|{look['face']}"
+        if force or line != self.theme_line:
+            self.theme_line = line
+            self.send(line)
+        self.look = look
+
+    def on_face(self, parts):
+        """The user swiped the Braun clock face on the deck: save it, no echo."""
+        with suppress(TypeError, ValueError):
+            face = int(parts[1])
+            if not 0 <= face < FACES:
+                return
+            data = settings() or self.config
+            if data.get("face") != face:
+                data["face"] = face
+                write_json(CONFIG / "deck.json", data)
+            self.config = data
+            with suppress(OSError):
+                self.config_mtime = (CONFIG / "deck.json").stat().st_mtime
+            self.push_theme()  # keeps theme_line in step, sends nothing new
 
     def on_scene(self, parts):
         """The user changed the ambient scene on the deck: keep deck.json in step, no echo."""
@@ -1052,6 +1211,11 @@ class Deck:
             "focus": self.state.get("focus"),
             "lastSwitch": self.last_switch,
             "dnd": self.dnd.report(),
+            "appearance": {
+                k: v
+                for k, v in (self.look or appearance(self.config)).items()
+                if k != "face"
+            },
             "tiles": [
                 # exactly what the board draws, so the Mac preview matches it
                 {
@@ -1086,6 +1250,8 @@ class Deck:
             self.on_focus(parts)
         elif kind == "SCENE" and len(parts) >= 2:
             self.on_scene(parts)
+        elif kind == "FACE" and len(parts) >= 2:
+            self.on_face(parts)
         elif line.startswith("CONFIG "):
             self.synced = line.split(" ", 1)[1]
         elif line.startswith("HELLO"):
@@ -1107,6 +1273,8 @@ class Deck:
             if line:
                 self.handle(line)
         self.push_config()
+        self.push_theme(force=True)
+        self.push_lock(force=True)
         self.push_status()
         self.bank = 0
         self.push_tiles(force=True)
@@ -1133,6 +1301,9 @@ class Deck:
             "PING",
             "METRICS",
             "C",
+            "MSG",
+            "DISPLAY",
+            "LOCK",
         }:
             self.reply = ""
             self.send(cmd["line"])
@@ -1220,7 +1391,7 @@ class Deck:
 
     def session_loop(self):
         self.greet()
-        last_refresh = last_status = 0
+        last_refresh = last_status = last_lock = 0
         while True:
             now = time.monotonic()
             line = self.readline()
@@ -1234,9 +1405,13 @@ class Deck:
                     box.put(self.control(cmd))
                 except (ValueError, KeyError, TypeError) as error:
                     box.put({"ok": False, "error": str(error)})
+            if now - last_lock > 0.5:
+                last_lock = now
+                self.push_lock()
             if now - last_status > 2:
                 last_status = now
                 self.push_status()
+                self.push_theme()
                 self.dnd_tick()
             if now - last_refresh > 3:
                 last_refresh = now
