@@ -490,7 +490,16 @@ static void process(char *line) {
         focus_end_text();
         return;
     }
-    if (!strcmp(type, "L")) { /* L|theme|night|face: the look */
+    if (!strcmp(type, "MSG")) { /* MSG|text: a short message in the header */
+        char *v = field(&save);
+        if (v && *v) {
+            toast(v, now);
+            D.toast_until = now + 10000;
+            dirty = 1;
+        }
+        return;
+    }
+    if (!strcmp(type, "LOOK")) { /* LOOK|theme|night|face */
         char *a = field(&save), *b = field(&save), *c = field(&save);
         if (!a || !b || !c || a[1] || b[1] || c[1] || *a < '0' || *b < '0' || *c < '0')
             return;
@@ -714,7 +723,7 @@ static void deck_init(void) {
     memset(&D, 0, sizeof D);
     D.pressed = -1;
     D.scene = 3;
-    D.theme = THEME_BRAUN; /* the default look until the host sends L|theme|night|face */
+    D.theme = THEME_BRAUN; /* the default look until the host sends LOOK|theme|night|face */
     D.f_minutes = preferred_minutes;
     D.session_pages = 1;
     strcpy(D.clock, "--:--");
