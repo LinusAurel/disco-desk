@@ -34,6 +34,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var openMain: OpenWindowAction?
     static let showRequest = Notification.Name("de.disco-desk.show")
 
+    private var appearanceWatch: NSKeyValueObservation?
+
+    /// The Dock icon follows the Mac's dark mode while the app runs; Finder shows the light Deck.icns.
+    private func matchIcon() {
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        NSApp.applicationIconImage = dark ? Bundle.main.image(forResource: "DeckDark") : nil
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        matchIcon()
+        appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.matchIcon() }
+        }
+    }
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         Presence.apply(.current)
         // Finder, Dock and Spotlight reach the background agent first; it asks the open app to show itself.
