@@ -1,125 +1,120 @@
+import AppKit
 import SwiftUI
-import Foundation
 
-struct DeckAction: Codable, Equatable {
-    var label: String
-    var shortcut: String
-}
-
-struct DeckSettings: Codable {
-    var actions: [DeckAction]
-    var saverSeconds: Int
-    var focusMinutes: Int
-    var scene: Int? = nil
-    var revision: String
-}
-
-private struct BridgeStatus: Decodable {
-    let updated: Double
-    let page: Int
-    let bank: Int
-    let revision: String
-}
-
-@MainActor final class DeskModel: ObservableObject {
-    let defaults = ["Finder", "Terminal", "Kurzbefehle", "Bambu Studio"]
-    @Published var drafts: [DeckAction] = []
-    @Published var shortcuts: [String] = []
-    @Published var saverSeconds = 120
-    @Published var focusMinutes = 25
-    @Published var selected = 0
-    @Published var section = 0
-    @Published var scene = 0
-    @Published var connected = false
-    @Published var applied = false
-    @Published var devicePage = "Atelier"
-    @Published var lastSeen = "–"
-    @Published var message = ""
-    private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("DiscoDesk")
-    private var saved: DeckSettings
-    private var ticker: Timer?
-    var dirty: Bool { scene != (saved.scene ?? 0) || drafts != saved.actions || saverSeconds != saved.saverSeconds || focusMinutes != saved.focusMinutes }
-
-    init() {
-        let baseline = DeckSettings(actions: Array(repeating: DeckAction(label:"", shortcut:""), count:4), saverSeconds:120, focusMinutes:25, revision:"default")
-        saved = baseline
-        let config = folder.appendingPathComponent("deck.json")
-        if let data = try? Data(contentsOf:config),
-           let fromDisk = try? JSONDecoder().decode(DeckSettings.self,from:data),
-           fromDisk.actions.count == 4 { saved = fromDisk }
-        else if let data = try? Data(contentsOf:folder.appendingPathComponent("actions.json")),
-                let old = try? JSONDecoder().decode([DeckAction].self, from:data) {
-            for (i,action) in old.prefix(4).enumerated(){ saved.actions[i]=action }
+@main enum Entry {
+    static func main() {
+        if CommandLine.arguments.contains("--agent") { AgentServer().run() }
+        Mona.register()
+        if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.count > i + 1 {
+            MainActor.assumeIsolated { Snapshot.run(to: CommandLine.arguments[i + 1]) }
+            return
         }
-        revert()
-        updateStatus()
-        ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats:true) { [weak self] _ in
-            Task { @MainActor in self?.updateStatus() }
-        }
-        refreshShortcuts()
-    }
-
-    private func updateStatus() {
-        guard let data=try? Data(contentsOf:folder.appendingPathComponent("status.json")),
-              let status=try? JSONDecoder().decode(BridgeStatus.self,from:data) else {
-            connected=false; applied=false;return
-        }
-        let date=Date(timeIntervalSince1970:status.updated)
-        connected=Date().timeIntervalSince(date)<10
-        applied=connected && status.revision==saved.revision && !dirty
-        let pages=["Atelier","Fokus","System","Bildschirmschoner"]
-        let banks=["Atelier","Codex","Claude","Aktionen"]
-        devicePage=status.page==0 && banks.indices.contains(status.bank) ? banks[status.bank] : pages.indices.contains(status.page) ? pages[status.page] : "Deck"
-        lastSeen=date.formatted(date:.omitted,time:.standard)
-    }
-
-    func revert() {
-        scene=saved.scene ?? 0;drafts=saved.actions;saverSeconds=saved.saverSeconds;focusMinutes=saved.focusMinutes;message=""
-    }
-
-    func save() {
-        var cleaned=drafts
-        for i in cleaned.indices {
-            cleaned[i].label=cleaned[i].label.trimmingCharacters(in:.whitespacesAndNewlines)
-            cleaned[i].shortcut=cleaned[i].shortcut.trimmingCharacters(in:.whitespacesAndNewlines)
-        }
-        let new=DeckSettings(actions:cleaned,saverSeconds:saverSeconds,focusMinutes:focusMinutes,scene:scene,revision:UUID().uuidString)
-        do {
-            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-            try JSONEncoder().encode(new).write(to:folder.appendingPathComponent("deck.json"),options:.atomic)
-            saved=new;drafts=cleaned;applied=false;message="Gespeichert"
-        } catch {message=error.localizedDescription}
-    }
-
-    func showPage(_ page: Int) {
-        guard connected else {message="Deck ist offline";return}
-        let request: [String:Any]=["page":page,"id":UUID().uuidString,"time":Date().timeIntervalSince1970]
-        do {
-            try JSONSerialization.data(withJSONObject:request).write(to:folder.appendingPathComponent("display-request.json"),options:.atomic)
-        } catch {message=error.localizedDescription}
-    }
-
-    func refreshShortcuts() {
-        Task {
-            let names=await Task.detached(priority:.utility) { () -> [String]? in
-                let p=Process(), output=Pipe();p.executableURL=URL(fileURLWithPath:"/usr/bin/shortcuts")
-                p.arguments=["list"];p.standardOutput=output;p.standardError=FileHandle.nullDevice
-                do {try p.run()} catch {return nil}
-                let data=output.fileHandleForReading.readDataToEndOfFile();p.waitUntilExit()
-                guard p.terminationStatus==0 else {return nil}
-                return String(decoding:data,as:UTF8.self).split(separator:"\n").map(String.init).sorted()
-            }.value
-            if let names { shortcuts=names }
-            else { message="Liste nicht verfügbar. Du kannst einen Namen eingeben." }
-        }
+        DiscoDeskApp.main()
     }
 }
 
-@main struct DiscoDeskApp: App {
-    @StateObject private var model=DeskModel()
+struct DiscoDeskApp: App {
+    @StateObject private var model = DeskModel()
     var body: some Scene {
         WindowGroup("Disco Desk") {
-            DeskView(model:model).preferredColorScheme(.dark)
-        }.defaultSize(width:930,height:660).windowResizability(.contentMinSize)
+            DeskView(model: model)
+                .frame(minWidth: 1040, minHeight: 680)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1120, height: 760)
+        .windowResizability(.contentMinSize)
+        .windowStyle(.hiddenTitleBar)
+    }
+}
+
+/// Renders each pane offscreen to PNG at 2x, for reviews without screen access.
+/// Variants put the panes into states that are rare in daily use (running block, missing setup, offline).
+@MainActor enum Snapshot {
+    static func run(to folder: String) {
+        _ = NSApplication.shared
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let shortcuts = listShortcuts()
+        var permissions: [String: String] = [:]
+        if let reply = DeskModel.host(["cmd": "test", "request": ["kind": "probe", "target": ""]], timeout: 5) {
+            for part in (reply["detail"] as? String ?? "").split(separator: " ") {
+                let kv = part.split(separator: "=", maxSplits: 1)
+                if kv.count == 2 { permissions[String(kv[0])] = String(kv[1]) }
+            }
+        }
+
+        func fresh() -> DeskModel {
+            let m = DeskModel(live: false)
+            m.snapshot = true
+            m.shortcuts = shortcuts
+            m.permissions = permissions
+            m.status?.updated = Date().timeIntervalSince1970
+            return m
+        }
+
+        var shots: [(String, DeskModel)] = []
+        for section in Section.allCases {
+            let m = fresh()
+            m.section = section
+            shots.append((section.file, m))
+        }
+        do {
+            let m = fresh()
+            m.section = .focus
+            m.status?.focus = LiveFocus(state: 1, isBreak: false, total: 1500, left: 852, blocks: 3, minutes: 25,
+                                        endsAt: Date().timeIntervalSince1970 + 852, todayMinutes: 131)
+            m.status?.dnd = LiveDND(enabled: true, shortcuts: "ok", active: true, lastError: "")
+            m.shortcuts = (shortcuts ?? []) + [dndOn, dndOff]
+            shots.append(("fokus-laeuft", m))
+        }
+        do {
+            let m = fresh()
+            m.section = .focus
+            m.dndEnabled = true
+            m.shortcuts = (shortcuts ?? []).filter { $0 != dndOn && $0 != dndOff }
+            shots.append(("fokus-einrichten", m))
+        }
+        do {
+            let m = fresh()
+            m.section = .overview
+            m.status?.online = false
+            shots.append(("ueberblick-offline", m))
+        }
+        do {
+            let m = fresh()
+            m.section = .start
+            m.tiles[3] = TileSpec()
+            m.selected = 3
+            shots.append(("startseite-frei", m))
+        }
+        do {
+            let m = fresh()
+            m.section = .health
+            m.status?.online = false
+            m.permissions = ["ax": "0", "terminal": "-600"]
+            m.shortcuts = []
+            shots.append(("zustand-probleme", m))
+        }
+
+        for (name, model) in shots {
+            let view = DeskView(model: model).frame(width: 1120, height: 760).environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            guard let image = renderer.cgImage else { continue }
+            let rep = NSBitmapImageRep(cgImage: image)
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-\(name)@2x.png")
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        }
+    }
+
+    private static func listShortcuts() -> [String]? {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        p.arguments = ["list"]
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init).sorted()
     }
 }

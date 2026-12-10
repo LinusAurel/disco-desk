@@ -1,22 +1,50 @@
 # Disco Desk
 
-Das Display ist für den Keil mit USB an der Rückseite ausgerichtet. Die native Mac-App liegt unter `~/Applications/Disco Desk.app`. Der USB-Dienst startet bei der Anmeldung und läuft auch bei geschlossenem Appfenster. Der Mac muss für Live-Sitzungen und Kurzbefehle wach sein.
+Ein Tipp auf das Deck holt die App oder die Claude-Code-Sitzung nach vorn, an der du weiterarbeiten willst. Das Display ist für den Keil mit USB an der Rückseite um 180° gedreht eingebaut; Bild und Touch sind passend gedreht.
 
-## Am Display
+Drei Teile arbeiten zusammen:
 
-- **Atelier** zeigt Codex, Claude Code, Muse und die Hauptaktion (standardmäßig Bambu Studio). Die Uhr und der Status stammen vom Mac. Muse zeigt neue macOS-Mitteilungen.
-- **Wechsel** im Kopfbereich oder ein senkrechter Wisch schaltet zwischen Übersicht, vier Codex-Chats, vier Claude-Sitzungen und vier Aktionstasten. Ein Tipp auf eine belegte Kachel öffnet das Ziel. Codex nutzt Chat-Links, Claude versucht den passenden Tab in Apple Terminal zu aktivieren.
-- **Fokus** läuft auch ohne Mac, solange die Platine Strom hat. Die linke Taste startet und pausiert. Die rechte wechselt vor dem Start die Dauer. Während einer Sitzung muss sie zum Zurücksetzen kurz gehalten werden. Nach Abschluss lässt sich eine fünfminütige Pause starten.
-- **System** zeigt Verbindung und CPU-Auslastung des Mac und startet die Ambient-Ansicht. Sie startet auch nach der eingestellten Ruhezeit. Die erste Berührung weckt nur das Deck.
+- **Firmware** (`firmware/`) zeichnet die Oberfläche, zählt den Fokusblock und meldet Tipps.
+- **Hostdienst** (`host/deck.py`, launchd `de.disco-desk.host`) spricht über den ST-LINK mit dem Board, liest Claude- und Codex-Sitzungen und leitet Tipps weiter.
+- **Mac-App** (`~/Applications/Disco Desk.app`) ist der Deck-Editor. Mit `--agent` läuft sie zusätzlich als Hintergrund-Agent (launchd `de.disco-desk.agent`), der Apps und Terminal-Tabs nach vorn holt und erst nach geprüftem Erfolg „ok“ meldet. Nur der Agent braucht die macOS-Berechtigungen „Bedienungshilfen“ und „Automation › Terminal“.
+
+## Am Deck
+
+- **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt – am Mac entsperren, dann erneut tippen“ oder „Sitzung beendet – Tippen setzt sie in Terminal fort“.
+- **Sitzungen**: alle laufenden Claude-Code- und Codex-Sitzungen, die neuesten zuerst, dazu höchstens vier kürzlich beendete. Senkrecht wischen blättert; oben rechts steht die Seite.
+- **Fokus**: vier Längen (15, 25, 50, 90 min), ein Tipp startet den Block. Während des Blocks zeigt ein Ring die Restzeit und „bis HH:MM“, daneben, wie viele Sitzungen warten, und die Fokuszeit des Tages. Pause und Weiter liegen links, „Fertig“ rechts schließt nach einer Sekunde Halten ab. Danach beginnt von selbst eine kurze Pause: ein wechselnder Satz und die Sitzungen, die währenddessen gewartet haben, direkt antippbar. Der Block läuft auf dem Board weiter, auch ohne Mac; startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
+- **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der Fokusseite: große Uhr über einer von zehn Szenen (Orbit, Relief, Aurora, Lichtlinie, Sternbahnen, Gezeiten, Dämmerung, Pendel, Glut, Regenglas). Seitlich wischen wechselt die Szene, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ hält die Szene an und schaltet Überblendungen ab.
+- **Navigation**: seitlich wischen wechselt die Seite, die Punkte unten zeigen, wo man ist; ein Tipp auf den Punktstreifen springt direkt.
+
+Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „offline“ und meldet Tipps sofort als „Mac nicht verbunden“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
 
 ## Auf dem Mac
 
-Unter **Tasten** lassen sich die vier Aktionstasten benennen und macOS-Kurzbefehlen zuweisen. Ein leerer Kurzbefehl verwendet die jeweilige Standard-App. Unter **Ambient** zeigt die App dieselben animierten Szenen wie die Firmware. „Auf dem Deck zeigen“ speichert und öffnet die gewählte Szene. Fokusdauer und Ruhezeit lassen sich ohne Flashen ändern. Die App bestätigt die Übernahme anhand der vom Board zurückgesendeten Einstellungsrevision.
+- **Überblick** (⌘1): Live-Vorschau des Decks (gezeichnet vom selben C-Code wie die Firmware, Seiten umschaltbar, „Aufs Deck“ zeigt sie dort), letzter Wechsel, Fokus heute und die Sitzungen, die auf dich warten, jede mit „Holen“. Ein Problem steht oben als Hinweis mit passender Lösung.
+- **Startseite** (⌘2): die vier Kacheln. Ziel aus der Liste auf eine Kachel ziehen oder Kachel anklicken und rechts wählen (automatisch, Sitzung, App, Kurzbefehl, Link). Kacheln untereinander ziehen tauscht sie, ⌘← / ⌘→ verschiebt, ⌘⌫ leert, „Am Mac testen“ (⌘T) löst sie aus wie das Deck. Änderungen werden sofort gespeichert, ⌘Z macht sie rückgängig.
+- **Fokus** (⌘3): Block mit einem Tipp starten (15, 25, 50 oder 90 min, ⌥1–4), anhalten, beenden, Pause. Daneben die Zeit von heute und „Nicht stören“ mit Einrichtungshilfe für die beiden Kurzbefehle.
+- **Uhr** (⌘4): Szene aus allen zehn wählen (← / →), wann die Uhr erscheint, „Bewegung reduzieren“, „Jetzt aufs Deck“. Wischt du am Deck die Szene weiter, übernimmt die App das.
+- **Zustand** (⌘5): Hostdienst, Deck, Abgleich, Wechsel-Helfer, Bedienungshilfen, Automation und Kurzbefehle, jeweils mit einer Lösung, dazu Firmware, letzter Wechsel und App-Version.
 
-## Build und Wiederherstellung
+Einstellungen und Status liegen in `~/Library/Application Support/DiscoDesk/` (`deck.json`, `status.json`, `host-state.json`). Unbekannte Schlüssel in `deck.json` bleiben erhalten.
 
-Die Firmware lässt sich mit `pio run -d firmware` erstellen. Die Schrift ist Inter Medium unter der SIL Open Font License. Die generierten Glyphen sind eingecheckt. Zur Neugenerierung dient `firmware/tools/make_font.py` mit Pillow und einer lokalen Inter-Medium-Schriftdatei.
+## Nicht stören während des Fokusblocks
 
-`mac/build.sh` baut und signiert die Mac-App lokal. Der Mac-Dienst verwendet die Bibliotheken in `host/requirements.txt`. Das Board bietet über denselben ST-LINK-Port eine USB-Schnittstelle für den Datenaustausch im laufenden Betrieb und eine serielle Rückfallebene. Der Dienst installiert keine Firmware. Einstellungen und Status liegen in `~/Library/Application Support/DiscoDesk/`.
+Der Hostdienst schaltet „Nicht stören“ ein, sobald ein Fokusblock läuft (Pause und Kurze Pause zählen nicht), und wieder aus, wenn der Block pausiert, endet oder zurückgesetzt wird. Er schaltet nur aus, was er selbst eingeschaltet hat; ein von dir von Hand gesetzter Fokus bleibt unberührt. Dafür braucht er zwei Kurzbefehle, einmalig anlegen:
 
-Die aktuelle Firmware ist `firmware/disco-desk.bin`. Das erste Deck ist als `firmware/recovery/deck-v1.bin` gesichert, das ursprüngliche interne Flash-Abbild als `firmware/recovery/original-internal-flash.bin`. Vor manuellem Flashen den USB-Dienst stoppen. Ein Wiederherstellen mit `st-flash --connect-under-reset --reset write DATEI 0x08000000` ersetzt die laufende Firmware.
+1. Kurzbefehle-App öffnen, ⌘N für einen neuen Kurzbefehl.
+2. Namen exakt `Disco Desk Fokus an` vergeben, Aktion „Fokus festlegen“ hinzufügen und auf „Nicht stören“ · „Einschalten“ · „Bis zum Ausschalten“ stellen.
+3. Zweiten Kurzbefehl `Disco Desk Fokus aus` mit derselben Aktion anlegen, aber „Ausschalten“.
+4. Prüfen: `shortcuts run "Disco Desk Fokus an"` und `shortcuts run "Disco Desk Fokus aus"` im Terminal. macOS fragt beim ersten Lauf evtl. nach einer Freigabe.
+
+Der Hostdienst prüft alle 5 Minuten, ob beide Kurzbefehle existieren, und meldet es in `status.json` unter `dnd` (`enabled`, `shortcuts`: `ok`/`missing`, `active`, `last_error`). Abschalten: `"focusDnd": false` in `deck.json` (Standard `true`).
+
+## Build, Installation, Wiederherstellung
+
+- Firmware: `uvx --from platformio==6.1.18 pio run -d firmware`. Bildschirmansichten ohne Hardware: `cc -O2 -Isrc tools/render.c -o render && ./render OUT` (im Ordner `firmware`).
+- Mac-App: `mac/install-dev.sh` baut, signiert mit der lokalen Identität „Disco Desk Local“ (damit macOS die Berechtigungen über Neubauten hinweg behält) und startet den Agenten neu. `mac/build.sh` baut ohne Installation.
+- Hostdienst: Python-Abhängigkeiten in `host/requirements.txt` (`pyphen` liefert die Silbentrennung der Kachelnamen; fehlt es, bleiben Titel ungetrennt), installieren mit `uv pip install --python "$HOME/Library/Application Support/DiscoDesk/env/bin/python" -r host/requirements.txt`; Neustart mit `launchctl kickstart -k gui/$(id -u)/de.disco-desk.host`.
+
+Die aktuelle Firmware ist `firmware/disco-desk.bin`. Frühere Stände: `firmware/recovery/deck-v1.bin`, `firmware/recovery/deck-v2.bin` und das ursprüngliche Flash-Abbild `firmware/recovery/original-internal-flash.bin`. Vor dem Flashen den Hostdienst stoppen (`launchctl bootout gui/$(id -u)/de.disco-desk.host`), dann `st-flash --connect-under-reset --reset write DATEI 0x08000000`, danach den Dienst wieder laden (`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/de.disco-desk.host.plist`). Flashen ändert keine Einstellungen; die liegen auf dem Mac.
+
+Die Schrift ist Mona Sans unter der SIL Open Font License (`firmware/tools/fonts/`): Text in normaler Breite, Ziffern im breitesten, leichtesten Schnitt. Die Glyphen sind eingecheckt und lassen sich mit `uv run --with pillow python firmware/tools/make_font.py` neu erzeugen.
