@@ -215,7 +215,7 @@ let dndOff = "Disco Desk Fokus aus"
     @Published var appearance = "auto"      // "auto", "day" or "night"
     @Published var face = 0                 // Braun clock face
     @Published var location = Place.berlin
-    @Published var selected = 0
+    @Published var selected = 0 { didSet { if selected != oldValue { testResult = "" } } }
     @Published var section: Section = .overview
     @Published var previewPage: DeckPage = .start
     @Published var status: LiveStatus?
@@ -263,9 +263,23 @@ let dndOff = "Disco Desk Fokus aus"
 
     private var deckURL: URL { folder.appendingPathComponent("deck.json") }
 
+    /// Set while deck.json exists but cannot be read; saving then waits so the file is not overwritten.
+    private var unreadable = false
+
     private func load() {
-        stored = (try? JSONSerialization.jsonObject(with: Data(contentsOf: deckURL))) as? [String: Any] ?? [:]
         storedStamp = (try? FileManager.default.attributesOfItem(atPath: deckURL.path))?[.modificationDate] as? Date
+        if FileManager.default.fileExists(atPath: deckURL.path) {
+            guard let data = try? Data(contentsOf: deckURL),
+                  let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                unreadable = true
+                message = "deck.json ist nicht lesbar. Änderungen werden erst gespeichert, wenn die Datei wieder stimmt."
+                return
+            }
+            stored = parsed
+        } else {
+            stored = [:]
+        }
+        if unreadable { unreadable = false; message = "" }
         let list = (stored["tiles"] as? [[String: Any]] ?? []).map(TileSpec.init)
         tiles = list.count == 4 ? list : [.recent("claude"), .recent("codex"), TileSpec(), TileSpec()]
         saverSeconds = stored["saverSeconds"] as? Int ?? 120
@@ -305,6 +319,7 @@ let dndOff = "Disco Desk Fokus aus"
         guard !NSDictionary(dictionary: next).isEqual(to: stored) else { return }
         next["revision"] = UUID().uuidString
         guard !snapshot else { stored = next; return }
+        guard !unreadable else { return }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: next, options: [.prettyPrinted, .sortedKeys])
