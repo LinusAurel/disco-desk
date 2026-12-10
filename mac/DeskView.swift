@@ -39,8 +39,11 @@ let iconCodes = ["terminal": 0, "desktop": 1, "codex": 2, "app": 3, "shortcut": 
     }
 }
 
-@MainActor func renderDeck(_ model: DeskModel, page: DeckPage, ms: UInt32 = 100_000, scene: Int? = nil) -> CGImage? {
+/// One frame of the deck as the firmware draws it, in the model's look unless theme, night or face are given.
+@MainActor func renderDeck(_ model: DeskModel, page: DeckPage, ms: UInt32 = 100_000, scene: Int? = nil,
+                           theme: Int? = nil, night: Bool? = nil, face: Int? = nil) -> CGImage? {
     deck_preview_reset()
+    deck_preview_theme(Int32(theme ?? model.deckTheme), (night ?? model.night) ? 1 : 0, Int32(face ?? model.face))
     if page == .sessions {
         let list = Array(model.sessions.prefix(4))
         for i in 0..<4 {
@@ -94,10 +97,7 @@ struct DeckPreview: View {
             }
         }
         .padding(12)
-        .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1))))
-        .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
+        .modifier(Bezel())
         .accessibilityLabel("Vorschau des Decks: \(page.name)")
     }
 }
@@ -108,6 +108,8 @@ struct DeskView: View {
     @ObservedObject var model: DeskModel
 
     var body: some View {
+        let look = model.look
+        let _ = Palette.use(look)
         HStack(spacing: 0) {
             Sidebar(model: model)
             scroller {
@@ -118,6 +120,7 @@ struct DeskView: View {
                     case .focus: FocusPane(model: model)
                     case .clock: ClockPane(model: model)
                     case .health: HealthPane(model: model)
+                    case .look: LookPane(model: model)
                     }
                 }
                 .padding(.horizontal, 36).padding(.top, 30).padding(.bottom, 36)
@@ -128,6 +131,15 @@ struct DeskView: View {
         .foregroundStyle(Ink.text)
         .font(Ink.font(13.5))
         .tint(Ink.amber)
+        .id(look)   // a new look redraws every view, including those whose inputs did not change
+        .preferredColorScheme(look.dark ? .dark : .light)
+        .background(settingsKey)
+    }
+
+    /// ⌘, opens Darstellung, as Settings does in other Mac apps.
+    private var settingsKey: some View {
+        Button("") { model.section = .look }.keyboardShortcut(",", modifiers: .command)
+            .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
     }
 
     @ViewBuilder private func scroller<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -145,9 +157,9 @@ struct Sidebar: View {
             HStack(spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Ink.primary).frame(width: 26, height: 26)
-                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Ink.ground.opacity(0.85)).frame(width: 13, height: 9)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Ink.braun ? Color(hex: 0x1A1816) : Ink.ground.opacity(0.85)).frame(width: 13, height: 9)
                 }
-                .shadow(color: Ink.amber2.opacity(0.45), radius: 8)
+                .glow(Ink.amber2.opacity(0.45), radius: 8)
                 Text("Disco Desk").font(Ink.font(16, 640, width: 110))
             }
             .padding(.horizontal, 10).padding(.bottom, 22).padding(.top, 4)
@@ -164,8 +176,7 @@ struct Sidebar: View {
                         Text("⌘\(n + 1)").font(Ink.font(11.5, 450)).foregroundStyle(Ink.dim.opacity(on ? 1 : 0.75))
                     }
                     .padding(.horizontal, 10).frame(height: 36)
-                    .background { if on { RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.white.opacity(0.08)) } }
-                    .overlay { if on { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(0.08)) } }
+                    .modifier(SidebarRow(on: on))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -178,8 +189,8 @@ struct Sidebar: View {
         .padding(14).padding(.top, 6)
         .frame(width: 228)
         .frame(maxHeight: .infinity)
-        .background(.white.opacity(0.025))
-        .overlay(alignment: .trailing) { Rectangle().fill(.white.opacity(0.06)).frame(width: 1) }
+        .background(Palette.current.side)
+        .overlay(alignment: .trailing) { Rectangle().fill(Ink.rule).frame(width: 1) }
     }
 
     @ViewBuilder private func badge(_ s: Section) -> some View {
@@ -193,8 +204,24 @@ struct Sidebar: View {
     }
 
     private func count(_ n: Int, _ color: Color) -> some View {
-        Text("\(n)").font(Ink.numeral(11.5, 500)).foregroundStyle(Color(hex: 0x1A0E10))
+        Text("\(n)").font(Ink.numeral(11.5, 500)).foregroundStyle(Ink.braun ? Ink.onPrimary : Color(hex: 0x1A0E10))
             .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18).background(color, in: Capsule())
+    }
+}
+
+/// The chosen section: a soft glass plate, on Braun a key standing up from the rail.
+private struct SidebarRow: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if !on {
+            content
+        } else if Ink.braun {
+            content.modifier(Key(shape: RoundedRectangle(cornerRadius: 10, style: .continuous)))
+        } else {
+            content
+                .background { RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.white.opacity(0.08)) }
+                .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(0.08)) }
+        }
     }
 }
 
@@ -347,7 +374,7 @@ struct OverviewPane: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(waiting.prefix(4).enumerated()), id: \.element.id) { n, s in
-                        if n > 0 { Rectangle().fill(.white.opacity(0.06)).frame(height: 1) }
+                        if n > 0 { Rectangle().fill(Ink.rule).frame(height: 1) }
                         SessionRow(session: s) { model.test(.session(s.id)) }
                     }
                 }

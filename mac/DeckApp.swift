@@ -19,7 +19,6 @@ struct DiscoDeskApp: App {
         WindowGroup("Disco Desk") {
             DeskView(model: model)
                 .frame(minWidth: 1040, minHeight: 680)
-                .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
@@ -29,8 +28,15 @@ struct DiscoDeskApp: App {
 
 /// Renders each pane offscreen to PNG at 2x, for reviews without screen access.
 /// Variants put the panes into states that are rare in daily use (running block, missing setup, offline).
+/// `--look glass|braunDay|braunNight|all` renders in that look (all: each, with a suffix); default is deck.json's.
 @MainActor enum Snapshot {
     static func run(to folder: String) {
+        let arg = CommandLine.arguments.firstIndex(of: "--look").flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
+        let looks: [Look?] = arg == "all" ? [.braunDay, .braunNight, .glass] : [arg.flatMap(Look.init(rawValue:))]
+        for look in looks { run(to: folder, look: look, suffix: arg == "all" ? "-" + (look?.file ?? "") : "") }
+    }
+
+    private static func run(to folder: String, look: Look?, suffix: String) {
         _ = NSApplication.shared
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let shortcuts = listShortcuts()
@@ -48,6 +54,12 @@ struct DiscoDeskApp: App {
             m.shortcuts = shortcuts
             m.permissions = permissions
             m.status?.updated = Date().timeIntervalSince1970
+            switch look {
+            case .glass: m.theme = "nachtglas"
+            case .braunDay: m.theme = "braun"; m.appearance = "day"
+            case .braunNight: m.theme = "braun"; m.appearance = "night"
+            case nil: break
+            }
             return m
         }
 
@@ -94,14 +106,33 @@ struct DiscoDeskApp: App {
             m.shortcuts = []
             shots.append(("zustand-probleme", m))
         }
+        do {
+            let m = fresh()
+            m.section = .look
+            m.placeQuery = "Frankfurt"
+            m.places = [Place(name: "Frankfurt am Main", lat: 50.1109, lon: 8.6821, detail: "Hessen, Deutschland"),
+                        Place(name: "Frankfurt (Oder)", lat: 52.3471, lon: 14.5506, detail: "Brandenburg, Deutschland")]
+            shots.append(("darstellung-suche", m))
+        }
+        do {
+            // auto, with sun times as the host reports them
+            let m = fresh()
+            m.section = .look
+            if m.theme == "braun" { m.appearance = "auto" }
+            m.location = .berlin
+            m.status?.appearance = LiveAppearance(theme: m.theme, setting: "auto", sunrise: "08:11", sunset: "15:53",
+                                                  location: "Berlin", night: look == .braunNight)
+            shots.append(("darstellung-auto", m))
+        }
 
         for (name, model) in shots {
-            let view = DeskView(model: model).frame(width: 1120, height: 760).environment(\.colorScheme, .dark)
+            Palette.use(model.look)
+            let view = DeskView(model: model).frame(width: 1120, height: 760).environment(\.colorScheme, model.look.dark ? .dark : .light)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 2
             guard let image = renderer.cgImage else { continue }
             let rep = NSBitmapImageRep(cgImage: image)
-            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-\(name)@2x.png")
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-\(name)\(suffix)@2x.png")
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
         }
     }

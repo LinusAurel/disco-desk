@@ -36,14 +36,16 @@ struct TimerCard: View {
                 let progress = active ? Double(left) / Double(total) : state == 3 ? 0 : 1
                 let color: Color = f?.isBreak == true ? Ink.mint : state == 2 ? Ink.dim : Ink.amber
                 ZStack {
-                    Circle().stroke(.white.opacity(0.07), lineWidth: 10)
+                    if Ink.braun { DialScale() } else { Circle().stroke(.white.opacity(0.07), lineWidth: 10) }
                     if active {
                         Circle().trim(from: 0, to: progress)
-                            .stroke(AngularGradient(colors: f?.isBreak == true ? [Ink.mint.opacity(0.5), Ink.mint] : [Ink.amber2, Ink.amber, Color(hex: 0xFFE2B0)],
+                            .stroke(AngularGradient(colors: Ink.braun ? [f?.isBreak == true ? Ink.mint : Ink.amber2] :
+                                                        f?.isBreak == true ? [Ink.mint.opacity(0.5), Ink.mint] : [Ink.amber2, Ink.amber, Color(hex: 0xFFE2B0)],
                                                     center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * progress)),
-                                    style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                                    style: StrokeStyle(lineWidth: Ink.braun ? 3 : 10, lineCap: Ink.braun ? .butt : .round))
+                            .padding(Ink.braun ? 2 : 0)
                             .rotationEffect(.degrees(-90))
-                            .shadow(color: color.opacity(0.5), radius: 10)
+                            .glow(color.opacity(0.5), radius: 10)
                             .opacity(state == 2 ? 0.45 : 1)
                     }
                     VStack(spacing: 6) {
@@ -63,7 +65,7 @@ struct TimerCard: View {
                 }
                 .frame(width: 250, height: 250)
             }
-            .background(Circle().fill(RadialGradient(colors: [Ink.amber2.opacity(active && state == 1 ? 0.2 : 0.07), .clear], center: .center, startRadius: 0, endRadius: 125)).frame(width: 250, height: 250))
+            .background(Circle().fill(RadialGradient(colors: [Ink.amber2.opacity(Ink.braun ? 0 : active && state == 1 ? 0.2 : 0.07), .clear], center: .center, startRadius: 0, endRadius: 125)).frame(width: 250, height: 250))
 
             controls(state, f)
         }
@@ -93,11 +95,10 @@ struct TimerCard: View {
                         Button { model.focus("start", minutes: m) } label: {
                             VStack(spacing: 0) {
                                 Text("\(m)").font(Ink.numeral(26, m == 25 ? 330 : 260))
-                                Text("min").font(Ink.font(11.5, 500)).foregroundStyle(m == 25 ? Color(hex: 0x3A1A08) : Ink.dim)
+                                Text("min").font(Ink.font(11.5, 500)).foregroundStyle(m == 25 ? (Ink.braun ? Ink.onPrimary.opacity(0.85) : Color(hex: 0x3A1A08)) : Ink.dim)
                             }
-                            .foregroundStyle(m == 25 ? Color(hex: 0x2A1206) : Ink.text)
+                            .foregroundStyle(m == 25 ? Ink.onPrimary : Ink.text)
                             .frame(width: 84, height: 66)
-                            .background { if m == 25 { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Ink.primary) } }
                             .modifier(LengthSurface(primary: m == 25))
                             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         }
@@ -125,10 +126,36 @@ struct TimerCard: View {
     }
 }
 
+/// Braun's timer dial: sixty precise ticks, every fifth long, numbered by minutes.
+private struct DialScale: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            let r = min(size.width, size.height) / 2 - 2
+            for i in 0..<60 {
+                let a = Double(i) / 60 * 2 * .pi
+                let long = i % 5 == 0
+                let r1 = r - (long ? 12 : 6), r2 = r - 1
+                var path = Path()
+                path.move(to: CGPoint(x: c.x + sin(a) * r1, y: c.y - cos(a) * r1))
+                path.addLine(to: CGPoint(x: c.x + sin(a) * r2, y: c.y - cos(a) * r2))
+                ctx.stroke(path, with: .color(long ? Ink.text : Ink.dim.opacity(0.7)), lineWidth: long ? 1.4 : 0.8)
+            }
+        }
+    }
+}
+
 private struct LengthSurface: ViewModifier {
     let primary: Bool
     func body(content: Content) -> some View {
-        if primary { content.shadow(color: Ink.amber2.opacity(0.35), radius: 14, y: 4) } else { content.glass(18, strength: 1.3) }
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        if Ink.braun {
+            content.modifier(Key(shape: shape, fill: primary ? Palette.current.primaryColors : nil))
+        } else if primary {
+            content.background { shape.fill(Ink.primary) }.shadow(color: Ink.amber2.opacity(0.35), radius: 14, y: 4)
+        } else {
+            content.glass(18, strength: 1.3)
+        }
     }
 }
 
@@ -156,7 +183,8 @@ struct TodayCard: View {
             }
             HStack(spacing: 6) {
                 ForEach(0..<max(4, min(blocks, 10)), id: \.self) { n in
-                    Capsule().fill(n < blocks ? AnyShapeStyle(Ink.primary) : AnyShapeStyle(Color.white.opacity(0.08))).frame(width: 30, height: 6)
+                    Capsule().fill(n < blocks ? AnyShapeStyle(Ink.braun ? AnyShapeStyle(Ink.text) : AnyShapeStyle(Ink.primary)) : AnyShapeStyle(Ink.veil(0.08)))
+                        .frame(width: 30, height: Ink.braun ? 4 : 6)
                 }
             }
         }
@@ -232,7 +260,7 @@ struct DndCard: View {
                                 Image(systemName: "doc.on.doc").font(.system(size: 10.5)).foregroundStyle(Ink.dim)
                             }
                             .padding(.horizontal, 10).frame(height: 26)
-                            .glassCapsule(strength: 1.3)
+                            .raisedCapsule(strength: 1.3)
                         }
                         .buttonStyle(PressStyle())
                         .help("Namen kopieren")

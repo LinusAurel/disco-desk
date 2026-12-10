@@ -56,6 +56,13 @@ void deck_preview_set(int page, int online, const char *clock, int scene, int re
     snprintf(D.clock, sizeof D.clock, "%s", clock);
 }
 
+/* Call after deck_preview_reset, before every render: the look the deck is in. */
+void deck_preview_theme(int theme, int night, int face) {
+    D.theme = theme >= 0 && theme < THEME_COUNT ? theme : THEME_GLASS;
+    D.night = night ? 1 : 0;
+    D.face = face >= 0 && face < BRAUN_FACES ? face : 0;
+}
+
 void deck_preview_focus(int state, int brk, int total, int left, int minutes, int blocks, const char *end) {
     D.f_state = state;
     D.f_break = brk;
