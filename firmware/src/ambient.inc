@@ -435,6 +435,7 @@ static int lumen_y(int x, uint32_t ms, int h) {
 static void lumen(int x0, int y0, int w, int h, uint32_t ms, unsigned core, unsigned glow, int spread) {
     /* the light brightens toward a slowly travelling crest */
     int crest = (int)(ms / 40 % (unsigned)(w + w / 2)) - w / 4;
+    int prev = lumen_y(0, ms, h);
     for (int i = 0; i < w; i++) {
         int x = i * 480 / (w > 0 ? w : 1);
         int y = lumen_y(x, ms, h), e = lumen_y(x, ms - 2600, h);
@@ -442,17 +443,26 @@ static void lumen(int x0, int y0, int w, int h, uint32_t ms, unsigned core, unsi
         if (d < 0)
             d = -d;
         int lift = d < w / 3 ? 255 - d * 255 / (w / 3) : 0;
-        unsigned a = (unsigned)(90 + lift * 165 / 255);
+        unsigned a = (unsigned)(150 + lift * 105 / 255);
         for (int k = -spread; k <= spread; k++) {
             int yy = y0 + y + k;
             if (yy < y0 || yy >= y0 + h)
                 continue;
             int falloff = spread - (k < 0 ? -k : k) + 1;
-            blend(x0 + i, yy, glow, a * (unsigned)(falloff * falloff) / (unsigned)((spread + 1) * (spread + 1) * 3));
+            blend(x0 + i, yy, glow, a * (unsigned)(falloff * falloff) / (unsigned)((spread + 1) * (spread + 1) * 2));
         }
-        if (y0 + e >= y0 && e < h)
-            blend(x0 + i, y0 + e, glow, a / 7);
-        blend(x0 + i, y0 + y, core, a);
+        if (e >= 0 && e < h)
+            blend(x0 + i, y0 + e, glow, a / 6);
+        /* close the gap to the previous column so steep flanks stay one continuous thread */
+        int lo = prev < y ? prev : y, hi = prev < y ? y : prev;
+        if (hi - lo > 1)
+            lo++;
+        for (int yy = lo; yy <= hi; yy++)
+            if (yy >= 0 && yy < h)
+                blend(x0 + i, y0 + yy, core, yy == y ? a : a * 3 / 4);
+        if (y + 1 < h)
+            blend(x0 + i, y0 + y + 1, core, a / 3);
+        prev = y;
     }
 }
 static void ambient_line_mini(int x, int y, int w, int h, uint32_t ms) {
