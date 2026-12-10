@@ -18,6 +18,8 @@
 	<string>3</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Disco Desk holt die gewählte Terminal-Sitzung nach vorn, wenn du am Deck darauf tippst.</string>
 	<key>NSHighResolutionCapable</key>

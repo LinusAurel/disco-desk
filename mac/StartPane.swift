@@ -40,8 +40,8 @@ struct StartPane: View {
             }
         }
         .padding(14)
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(.white.opacity(0.07)))
+        .background(Ink.well, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Ink.braun ? Ink.rule : .white.opacity(0.07)))
     }
 
     /// Keyboard: ⌥1–4 picks a tile, ⌘← / ⌘→ moves it, ⌘⌫ clears it.
@@ -94,24 +94,41 @@ struct TileCard: View {
         }
         .padding(.horizontal, 15).padding(.top, 12).padding(.bottom, 12)
         .frame(width: 229, height: 132, alignment: .topLeading)
-        .glass(20, tint: waiting ? Ink.warm : nil, strength: empty ? 0.6 : 1)
-        .overlay {
-            if empty {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-            }
-        }
+        .modifier(TileSurface(waiting: waiting, empty: empty))
         .overlay {
             RoundedRectangle(cornerRadius: 21, style: .continuous)
                 .strokeBorder(targeted ? Ink.cool : on ? Ink.amber : .clear, lineWidth: 2)
                 .padding(-1)
         }
-        .shadow(color: on ? Ink.amber.opacity(0.25) : .clear, radius: 12)
+        .glow(on ? Ink.amber.opacity(0.25) : .clear, radius: 12)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture { model.selected = index }
         .modifier(TileDrop(model: model, index: index))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Kachel \(index + 1): \(empty ? "frei" : t.title)")
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// A start tile: glass on Nachtglas; on Braun a key as on the deck, an empty place stays a dashed recess.
+private struct TileSurface: ViewModifier {
+    let waiting: Bool
+    let empty: Bool
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        if Ink.braun {
+            if empty {
+                content.overlay { shape.strokeBorder(Ink.veil(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
+            } else {
+                content.modifier(Key(shape: shape))
+            }
+        } else {
+            content
+                .glass(20, tint: waiting ? Ink.warm : nil, strength: empty ? 0.6 : 1)
+                .overlay {
+                    if empty { shape.strokeBorder(.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
+                }
+        }
     }
 }
 
@@ -237,7 +254,7 @@ struct TargetPicker: View {
             }
             .font(Ink.font(13.5, 470))
             .padding(.horizontal, 12).frame(height: 34)
-            .glass(12, strength: 0.9)
+            .well(12)
 
             group("Automatisch", [
                 Target(spec: .recent("claude"), title: "Wichtigste Claude-Sitzung", detail: "", icon: "sparkles"),
@@ -339,7 +356,7 @@ struct TargetRow: View {
                 if current { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.amber) }
             }
             .padding(.horizontal, 8).frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(hover ? 0.07 : 0)))
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Ink.veil(hover ? 0.07 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

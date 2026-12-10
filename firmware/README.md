@@ -13,7 +13,9 @@ Drei Teile arbeiten zusammen:
 - **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt – am Mac entsperren, dann erneut tippen“ oder „Sitzung beendet – Tippen setzt sie in Terminal fort“.
 - **Sitzungen**: alle laufenden Claude-Code- und Codex-Sitzungen, die neuesten zuerst, dazu höchstens vier kürzlich beendete. Senkrecht wischen blättert; oben rechts steht die Seite.
 - **Fokus**: vier Längen (15, 25, 50, 90 min), ein Tipp startet den Block. Während des Blocks zeigt ein Ring die Restzeit und „bis HH:MM“, daneben, wie viele Sitzungen warten, und die Fokuszeit des Tages. Pause und Weiter liegen links, „Fertig“ rechts schließt nach einer Sekunde Halten ab. Danach beginnt von selbst eine kurze Pause: ein wechselnder Satz und die Sitzungen, die währenddessen gewartet haben, direkt antippbar. Der Block läuft auf dem Board weiter, auch ohne Mac; startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
-- **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der Fokusseite: große Uhr über einer von zehn Szenen (Orbit, Relief, Aurora, Lichtlinie, Sternbahnen, Gezeiten, Dämmerung, Pendel, Glut, Regenglas). Seitlich wischen wechselt die Szene, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ hält die Szene an und schaltet Überblendungen ab.
+- **Aussehen**: zwei Stile. „Braun“ (Standard) ist hell am Tag und dunkel in der Nacht und wechselt bei Sonnenauf- und -untergang am eingestellten Ort; die Kacheln sind Tasten, Farbe zeigt nur eine Funktion an (Orange wartet, Grün läuft). „Nachtglas“ ist das dunkle Glas mit zehn Szenen.
+- **Sperre**: Sperrst du den Mac, sperrt sich das Deck mit und zeigt nur noch die Uhr; Tippen und Wischen holen die Kacheln nicht zurück. Meldest du dich am Mac wieder an, gibt das Deck sie wieder frei.
+- **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der Fokusseite. In Braun: Bahnhofsuhr mit gelbem Sekundenzeiger oder große Ziffern, seitlich wischen wechselt. In Nachtglas: große Uhr über einer von zehn Szenen (Orbit, Relief, Aurora, Lichtlinie, Sternbahnen, Gezeiten, Dämmerung, Pendel, Glut, Regenglas). Seitlich wischen wechselt die Szene, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ hält die Szene an und schaltet Überblendungen ab.
 - **Navigation**: seitlich wischen wechselt die Seite, die Punkte unten zeigen, wo man ist; ein Tipp auf den Punktstreifen springt direkt.
 
 Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „offline“ und meldet Tipps sofort als „Mac nicht verbunden“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
@@ -23,7 +25,8 @@ Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbin
 - **Überblick** (⌘1): Live-Vorschau des Decks (gezeichnet vom selben C-Code wie die Firmware, Seiten umschaltbar, „Aufs Deck“ zeigt sie dort), letzter Wechsel, Fokus heute und die Sitzungen, die auf dich warten, jede mit „Holen“. Ein Problem steht oben als Hinweis mit passender Lösung.
 - **Startseite** (⌘2): die vier Kacheln. Ziel aus der Liste auf eine Kachel ziehen oder Kachel anklicken und rechts wählen (automatisch, Sitzung, App, Kurzbefehl, Link). Kacheln untereinander ziehen tauscht sie, ⌘← / ⌘→ verschiebt, ⌘⌫ leert, „Am Mac testen“ (⌘T) löst sie aus wie das Deck. Änderungen werden sofort gespeichert, ⌘Z macht sie rückgängig.
 - **Fokus** (⌘3): Block mit einem Tipp starten (15, 25, 50 oder 90 min, ⌥1–4), anhalten, beenden, Pause. Daneben die Zeit von heute und „Nicht stören“ mit Einrichtungshilfe für die beiden Kurzbefehle.
-- **Uhr** (⌘4): Szene aus allen zehn wählen (← / →), wann die Uhr erscheint, „Bewegung reduzieren“, „Jetzt aufs Deck“. Wischt du am Deck die Szene weiter, übernimmt die App das.
+- **Uhr** (⌘4): in Braun das Zifferblatt (Zeiger oder Ziffern), in Nachtglas die Szene aus allen zehn wählen (← / →), wann die Uhr erscheint, „Bewegung reduzieren“, „Jetzt aufs Deck“. Wischt du am Deck die Szene weiter, übernimmt die App das.
+- **Darstellung** (⌘6 oder ⌘,): Stil (Braun oder Nachtglas), Tag und Nacht (automatisch nach Sonnenstand, immer Tag, immer Nacht) und der Ort für Sonnenauf- und -untergang. Die App selbst folgt Stil und Tageszeit. Unter „App anzeigen“: im Dock, in der Menüleiste (Fenster öffnen, Fokus starten und beenden, Beenden) oder beides.
 - **Zustand** (⌘5): Hostdienst, Deck, Abgleich, Wechsel-Helfer, Bedienungshilfen, Automation und Kurzbefehle, jeweils mit einer Lösung, dazu Firmware, letzter Wechsel und App-Version.
 
 Einstellungen und Status liegen in `~/Library/Application Support/DiscoDesk/` (`deck.json`, `status.json`, `host-state.json`). Unbekannte Schlüssel in `deck.json` bleiben erhalten.
@@ -48,3 +51,17 @@ Der Hostdienst prüft alle 5 Minuten, ob beide Kurzbefehle existieren, und melde
 Die aktuelle Firmware ist `firmware/disco-desk.bin`. Frühere Stände: `firmware/recovery/deck-v1.bin`, `firmware/recovery/deck-v2.bin` und das ursprüngliche Flash-Abbild `firmware/recovery/original-internal-flash.bin`. Vor dem Flashen den Hostdienst stoppen (`launchctl bootout gui/$(id -u)/de.disco-desk.host`), dann `st-flash --connect-under-reset --reset write DATEI 0x08000000`, danach den Dienst wieder laden (`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/de.disco-desk.host.plist`). Flashen ändert keine Einstellungen; die liegen auf dem Mac.
 
 Die Schrift ist Mona Sans unter der SIL Open Font License (`firmware/tools/fonts/`): Text in normaler Breite, Ziffern im breitesten, leichtesten Schnitt. Die Glyphen sind eingecheckt und lassen sich mit `uv run --with pillow python firmware/tools/make_font.py` neu erzeugen.
+
+## Protokoll und Tests
+
+Die Zeilen zwischen Mac und Deck und das Testwerkzeug `host/deckctl.py` stehen in [PROTOCOL.md](PROTOCOL.md). Flashen: Hostdienst stoppen, `st-info --serial` muss `066CFF535748775187141415` zeigen, flashen, Dienst wieder laden, nach etwa 8 s mit `PING` prüfen.
+
+## Offen
+
+- Kurzbefehle „Disco Desk Fokus an“ und „Disco Desk Fokus aus“ anlegen (Einrichtungshilfe unter „Fokus“ in der App).
+- Echte Wechseltests mit Bambu Studio (nie beenden, ungesicherte Arbeit) und Claude Code im Terminal, Aufnahme, Schlafen und Aufwachen, Anmeldeobjekte prüfen.
+- Entsperren des Decks beim Anmelden am Mac ist eingebaut, aber noch nicht beobachtet.
+- Silbentrennung trennt manchmal unschön („Produktentscheidun-gen“).
+- Braun-Pausenskala: Zeiger am Anfang wirkt klobig.
+- Branch `feat/deck-design-calm` ist noch nicht in `main` gemergt.
+

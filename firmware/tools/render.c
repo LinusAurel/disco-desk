@@ -1,5 +1,6 @@
 /* Renders deck screens with the firmware's own drawing code, 1:1 as seen on the mounted board.
-   cc -O2 -I../src render.c -o render && ./render out_dir */
+   cc -O2 -I../src render.c -o render && ./render out_dir
+   Nachtglas screens keep their plain names; Braun screens are named braun-day-* and braun-night-*. */
 #include "deck.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +10,7 @@
 static uint32_t frame[W * H];
 static uint32_t *surface = frame;
 static Deck D;
+static int look_theme, look_night; /* applied by base() */
 #include "graphics.inc"
 #include "visual.inc"
 
@@ -27,6 +29,8 @@ static void base(void) {
     D.online = 1;
     D.pressed = -1;
     D.scene = 3;
+    D.theme = look_theme;
+    D.night = look_night;
     D.ms = 100000;
     D.f_minutes = 25;
     D.f_blocks = 2;
@@ -53,8 +57,113 @@ static void save(const char *dir, const char *name) {
         }
     fclose(f);
 }
+static void braun(const char *dir, int night) {
+    char n[64];
+    const char *p = night ? "braun-night" : "braun-day";
+#define SAVE(name) (snprintf(n, sizeof n, "%s-%s", p, name), save(dir, n))
+    look_theme = THEME_BRAUN;
+    look_night = night;
+    base();
+    SAVE("01-start");
+    base();
+    D.pressed = 0;
+    D.fb[1] = (Feedback){2, D.ms - 300, FB_PENDING, "", ""};
+    D.fb[2] = (Feedback){3, D.ms - 300, FB_OK, "vorne", ""};
+    tile(3, "Muse", "App", "OFF", 255, 0, ICON_APP);
+    D.fb[3] = (Feedback){4, D.ms - 300, FB_ERR, "Mac gesperrt", "erst entsperren"};
+    SAVE("02-feedback");
+    base();
+    tile(0, "Disco Desk v3", "disco-desk", "ENDED", 2, 0, ICON_TERMINAL);
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
+    tile(2, "Notizen", "App", "OFF", 255, 0, ICON_APP);
+    tile(3, "", "", "EMPTY", 255, 0, ICON_EMPTY);
+    D.pressed = 3;
+    strcpy(D.toast, "Am Mac im Deck-Editor belegen");
+    D.toast_until = D.ms + 4000;
+    SAVE("03-states-empty-toast");
+    base();
+    D.online = 0;
+    D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac nicht verbunden", ""};
+    SAVE("04-offline");
+    base();
+    D.page = PAGE_SESSIONS;
+    D.bank = 1;
+    D.session_pages = 6;
+    tile(0, "Disco Desk v3", "disco-desk", "WORK", 2, 0, ICON_TERMINAL);
+    tile(1, "Codex-Kontingent verbrauchen", "platform", "IDLE", 5, 0, ICON_TERMINAL);
+    tile(2, "Disco Desk Druckbild geprüft", "disco-desk", "DONE", 1, 0, ICON_DESKTOP);
+    tile(3, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, ICON_CODEX);
+    SAVE("05-sessions");
+    base();
+    D.page = PAGE_FOCUS;
+    D.f_today = 4200;
+    SAVE("06-focus-choose");
+    D.pressed = ID_LENGTH + 2;
+    SAVE("07-focus-choose-pressed");
+    base();
+    D.page = PAGE_FOCUS;
+    D.f_state = F_RUNNING;
+    D.f_total = 1500;
+    D.f_left = 1092;
+    D.f_today = 4200;
+    D.f_end_known = 1;
+    strcpy(D.f_end, "10:05");
+    SAVE("08-focus-running");
+    D.pressed = ID_FINISH;
+    D.f_hold = 600;
+    SAVE("09-focus-hold");
+    D.pressed = -1;
+    D.f_hold = 0;
+    D.f_state = F_PAUSED;
+    SAVE("10-focus-paused");
+    D.f_state = F_RUNNING;
+    D.f_minutes = 90;
+    D.f_total = 5400;
+    D.f_left = 3100;
+    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, ICON_TERMINAL);
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
+    SAVE("11-focus-running-90");
+    base();
+    D.page = PAGE_FOCUS;
+    D.f_state = F_RUNNING;
+    D.f_break = 1;
+    D.f_total = 300;
+    D.f_left = 288;
+    D.f_last = 25;
+    D.f_blocks = 0;
+    tile(1, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, ICON_CODEX);
+    SAVE("12-break");
+    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, ICON_TERMINAL);
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
+    D.f_blocks = 2;
+    D.pressed = ID_NEXT;
+    SAVE("13-break-quiet");
+    base();
+    D.page = PAGE_AMBIENT;
+    D.f_today = 4200;
+    b_minute_at = D.ms - 23000;
+    SAVE("14-clock-hands");
+    D.face = 1;
+    SAVE("15-clock-digits");
+    D.f_state = F_RUNNING;
+    D.f_total = 1500;
+    D.f_left = 1092;
+    SAVE("17-clock-digits-focus");
+    D.face = 0;
+    SAVE("16-clock-hands-focus");
+    D.f_state = F_READY;
+    D.online = 0;
+    SAVE("18-clock-hands-offline");
+    D.face = 1;
+    SAVE("19-clock-digits-offline");
+#undef SAVE
+    look_theme = THEME_GLASS;
+    look_night = 0;
+}
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : ".";
+    braun(dir, 0);
+    braun(dir, 1);
     base();
     save(dir, "01-start");
     base();

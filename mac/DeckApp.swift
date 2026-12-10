@@ -13,24 +13,96 @@ import SwiftUI
     }
 }
 
+/// Where the app shows itself: in the Dock, in the menu bar, or both. Lives in the app's own defaults.
+enum Presence: String, CaseIterable {
+    case dock, menu, both
+    static let key = "presence"
+    static var current: Presence { Presence(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .dock }
+    var label: String { ["dock": "Dock", "menu": "Menüleiste", "both": "Beides"][rawValue]! }
+
+    /// Without a Dock icon the app is an accessory; its window stays where it is and comes to the front.
+    static func apply(_ p: Presence) {
+        let policy: NSApplication.ActivationPolicy = p == .menu ? .accessory : .regular
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Kept from the first window so the window can come back after it was closed.
+    @MainActor static var openMain: OpenWindowAction?
+    static let showRequest = Notification.Name("de.disco-desk.show")
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        Presence.apply(.current)
+        // Finder, Dock and Spotlight reach the background agent first; it asks the open app to show itself.
+        DistributedNotificationCenter.default().addObserver(forName: Self.showRequest, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                Self.openMain?(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+private struct KeepOpener: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+    func body(content: Content) -> some View { content.onAppear { AppDelegate.openMain = openWindow } }
+}
+
 struct DiscoDeskApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = DeskModel()
+    @AppStorage(Presence.key) private var presence = Presence.dock.rawValue
     var body: some Scene {
-        WindowGroup("Disco Desk") {
+        Window("Disco Desk", id: "main") {
             DeskView(model: model)
                 .frame(minWidth: 1040, minHeight: 680)
-                .preferredColorScheme(.dark)
+                .modifier(KeepOpener())
+                .onChange(of: presence) { _, p in Presence.apply(Presence(rawValue: p) ?? .dock) }
         }
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
+        MenuBarExtra("Disco Desk", systemImage: "square.grid.2x2",
+                     isInserted: Binding(get: { presence != Presence.dock.rawValue },
+                                         set: { if !$0 { presence = Presence.dock.rawValue } })) {
+            MenuBarMenu(model: model)
+        }
+    }
+}
+
+struct MenuBarMenu: View {
+    @ObservedObject var model: DeskModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Disco Desk öffnen") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut("o")
+        Divider()
+        Button("Fokus 25 min starten") { model.focus("start", minutes: 25) }
+        Button("Fokusblock beenden") { model.focus("finish") }
+        Divider()
+        Button("Disco Desk beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
 
 /// Renders each pane offscreen to PNG at 2x, for reviews without screen access.
 /// Variants put the panes into states that are rare in daily use (running block, missing setup, offline).
+/// `--look glass|braunDay|braunNight|all` renders in that look (all: each, with a suffix); default is deck.json's.
 @MainActor enum Snapshot {
     static func run(to folder: String) {
+        let arg = CommandLine.arguments.firstIndex(of: "--look").flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
+        let looks: [Look?] = arg == "all" ? [.braunDay, .braunNight, .glass] : [arg.flatMap(Look.init(rawValue:))]
+        for look in looks { run(to: folder, look: look, suffix: arg == "all" ? "-" + (look?.file ?? "") : "") }
+    }
+
+    private static func run(to folder: String, look: Look?, suffix: String) {
         _ = NSApplication.shared
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         let shortcuts = listShortcuts()
@@ -48,6 +120,12 @@ struct DiscoDeskApp: App {
             m.shortcuts = shortcuts
             m.permissions = permissions
             m.status?.updated = Date().timeIntervalSince1970
+            switch look {
+            case .glass: m.theme = "nachtglas"
+            case .braunDay: m.theme = "braun"; m.appearance = "day"
+            case .braunNight: m.theme = "braun"; m.appearance = "night"
+            case nil: break
+            }
             return m
         }
 
@@ -94,14 +172,33 @@ struct DiscoDeskApp: App {
             m.shortcuts = []
             shots.append(("zustand-probleme", m))
         }
+        do {
+            let m = fresh()
+            m.section = .look
+            m.placeQuery = "Frankfurt"
+            m.places = [Place(name: "Frankfurt am Main", lat: 50.1109, lon: 8.6821, detail: "Hessen, Deutschland"),
+                        Place(name: "Frankfurt (Oder)", lat: 52.3471, lon: 14.5506, detail: "Brandenburg, Deutschland")]
+            shots.append(("darstellung-suche", m))
+        }
+        do {
+            // auto, with sun times as the host reports them
+            let m = fresh()
+            m.section = .look
+            if m.theme == "braun" { m.appearance = "auto" }
+            m.location = .berlin
+            m.status?.appearance = LiveAppearance(theme: m.theme, setting: "auto", sunrise: "08:11", sunset: "15:53",
+                                                  location: "Berlin", night: look == .braunNight)
+            shots.append(("darstellung-auto", m))
+        }
 
         for (name, model) in shots {
-            let view = DeskView(model: model).frame(width: 1120, height: 760).environment(\.colorScheme, .dark)
+            Palette.use(model.look)
+            let view = DeskView(model: model).frame(width: 1120, height: 760).environment(\.colorScheme, model.look.dark ? .dark : .light)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 2
             guard let image = renderer.cgImage else { continue }
             let rep = NSBitmapImageRep(cgImage: image)
-            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-\(name)@2x.png")
+            let url = URL(fileURLWithPath: folder).appendingPathComponent("mac-\(name)\(suffix)@2x.png")
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
         }
     }

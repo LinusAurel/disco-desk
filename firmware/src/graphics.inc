@@ -7,9 +7,11 @@ typedef struct {
 } Face;
 static const Face faces[] = {{off13, adv13, mask13, 13}, {off15, adv15, mask15, 15}, {off16, adv16, mask16, 16},
                              {off18, adv18, mask18, 18}, {off28, adv28, mask28, 28}, {off17, adv17, mask17, 17},
-                             {off46, adv46, mask46, 46}, {off62, adv62, mask62, 62}, {off76, adv76, mask76, 76}};
-/* Sizes 17, 46, 62 and 76 are the wide, light numeral faces; they hold only "0123456789: %h". */
-static int is_num(int h) { return h == 17 || h == 46 || h == 62 || h == 76; }
+                             {off46, adv46, mask46, 46}, {off62, adv62, mask62, 62}, {off76, adv76, mask76, 76},
+                             {off14, adv14, mask14, 14}, {off22, adv22, mask22, 22}, {off32, adv32, mask32, 32},
+                             {off100, adv100, mask100, 100}, {off136, adv136, mask136, 136}};
+/* Sizes 17, 22, 32, 46, 62, 76, 100 and 136 are the light numeral faces; they hold only "0123456789: %h". */
+static int is_num(int h) { return h == 17 || h == 22 || h == 32 || h == 46 || h == 62 || h == 76 || h == 100 || h == 136; }
 static const Face *face(int h) {
     for (unsigned i = 0; i < sizeof faces / sizeof faces[0]; i++)
         if (faces[i].size == h)

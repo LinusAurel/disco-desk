@@ -79,13 +79,16 @@ static void send_line(const char *s) {
 #define FRAME_BYTES (W * H * 4)
 static uint32_t *surface;
 static unsigned front, frames;
+static int deck_locked;
 static int dirty = 1, saver_seconds = 120, preferred_minutes = 25, before_ambient;
 static uint32_t deadline, last_input, last_frame, press_time;
 static int session_bank = 1;
 static uint32_t freeze_until; /* holds the displayed frame still while the host reads it */
 #include "graphics.inc"
-/* SDRAM after the two frame buffers holds the cached backdrop */
+/* SDRAM after the two frame buffers holds the cached Nachtglas backdrop, then the cached Braun layer;
+   both end below the ST-LINK mailbox at 0xc0200000 */
 #define UI_BACKDROP ((uint32_t *)(LCD_FB_START_ADDRESS + 2 * FRAME_BYTES))
+#define UI_LAYER ((uint32_t *)(LCD_FB_START_ADDRESS + 3 * FRAME_BYTES))
 #include "visual.inc"
 
 /* paint cost and frame pacing, read with METRICS */
@@ -281,6 +284,12 @@ static void set_scene(int scene, uint32_t now) {
     snprintf(msg, sizeof msg, "SCENE|%d\n", D.scene);
     send_line(msg);
 }
+static void set_face(int face) {
+    D.face = (face % BRAUN_FACES + BRAUN_FACES) % BRAUN_FACES;
+    char msg[16];
+    snprintf(msg, sizeof msg, "FACE|%d\n", D.face);
+    send_line(msg);
+}
 
 static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
     int dx = ex - sx, dy = ey - sy;
@@ -339,8 +348,13 @@ static void touch_event(int down, int x, int y, uint32_t now) {
         last_input = now;
         if (!t_wake) {
             release(id, t_sx, t_sy, t_ex, t_ey, now);
+        } else if (deck_locked) {
+            /* locked: the clock stays, nothing behind it can be reached from the deck */
         } else if (abs(t_ex - t_sx) > 50 && abs(t_ex - t_sx) > abs(t_ey - t_sy) * 2) {
-            set_scene(D.scene + (t_ex < t_sx ? 1 : -1), now);
+            if (D.theme == THEME_BRAUN)
+                set_face(D.face + (t_ex < t_sx ? 1 : -1));
+            else
+                set_scene(D.scene + (t_ex < t_sx ? 1 : -1), now);
         } else {
             D.page = before_ambient == PAGE_AMBIENT ? PAGE_START : before_ambient;
             D.trans = 2;
@@ -349,10 +363,29 @@ static void touch_event(int down, int x, int y, uint32_t now) {
         dirty = 1;
     }
 }
+/* DISPLAY|0 switches the panel and backlight off until the next touch or DISPLAY|1 */
+static int display_off, display_wake_up;
+static void display_set(int on) {
+    if (on == !display_off)
+        return;
+    display_off = !on;
+    if (on)
+        BSP_LCD_DisplayOn();
+    else
+        BSP_LCD_DisplayOff();
+    dirty = 1;
+}
 static void poll_touch(uint32_t now) {
     TS_StateTypeDef t = {0};
     if (BSP_TS_GetState(&t) != TS_OK)
         return;
+    if (display_off || display_wake_up) { /* the touch that wakes the panel does nothing else */
+        if (t.touchDetected)
+            display_set(1), display_wake_up = 1;
+        else
+            display_wake_up = 0;
+        return;
+    }
     if (t.touchDetected && t.touchX[0] < W && t.touchY[0] < H)
         touch_event(1, W - 1 - t.touchX[0], H - 1 - t.touchY[0], now);
     else if (!t.touchDetected)
@@ -457,6 +490,8 @@ static void process(char *line) {
             return;
         if (strcmp(D.clock, clock) || !D.online)
             dirty = 1;
+        if (strcmp(D.clock, clock))
+            b_minute_at = now; /* the Braun second hand counts from here */
         memcpy(D.clock, clock, 6);
         if (D.date[0] && strcmp(D.date, date))
             D.f_today = 0; /* a new day */
@@ -477,11 +512,41 @@ static void process(char *line) {
         focus_end_text();
         return;
     }
+    if (!strcmp(type, "DISPLAY")) { /* DISPLAY|0 or DISPLAY|1 */
+        char *v = field(&save);
+        if (v && (*v == '0' || *v == '1') && !v[1])
+            display_set(*v == '1');
+        return;
+    }
+    if (!strcmp(type, "MSG")) { /* MSG|text: a short message in the header */
+        char *v = field(&save);
+        if (v && *v) {
+            toast(v, now);
+            D.toast_until = now + 10000;
+            dirty = 1;
+        }
+        return;
+    }
+    if (!strcmp(type, "LOOK")) { /* LOOK|theme|night|face */
+        char *a = field(&save), *b = field(&save), *c = field(&save);
+        if (!a || !b || !c || a[1] || b[1] || c[1] || *a < '0' || *b < '0' || *c < '0')
+            return;
+        int theme = *a - '0', night = *b - '0', face = *c - '0';
+        if (theme >= THEME_COUNT || night > 1 || face >= BRAUN_FACES)
+            return;
+        D.theme = theme;
+        D.night = night;
+        D.face = face;
+        dirty = 1;
+        return;
+    }
     if (!strcmp(type, "T")) { /* T|bank|i|token|state|hue|icon|title|meta */
         char *f[8];
-        for (int j = 0; j < 8; j++)
-            if (!(f[j] = field(&save)))
-                return;
+        int n = 0;
+        while (n < 8 && (f[n] = field(&save)))
+            n++;
+        if (n < 8)
+            return;
         int b = atoi(f[0]), i = atoi(f[1]);
         if (b != D.bank || i < 0 || i > 3)
             return;
@@ -571,9 +636,21 @@ static void process(char *line) {
         dirty = 1;
         return;
     }
+    if (!strcmp(type, "LOCK")) { /* LOCK|1 shows the clock and keeps it until LOCK|0 */
+        char *v = field(&save);
+        if (v && (*v == '0' || *v == '1') && !v[1]) {
+            deck_locked = *v == '1';
+            if (deck_locked) {
+                display_set(1);
+                go(PAGE_AMBIENT, now);
+            }
+            dirty = 1;
+        }
+        return;
+    }
     if (!strcmp(type, "G")) { /* G|page */
         char *v = field(&save);
-        if (v && *v >= '0' && *v < '0' + PAGE_COUNT) {
+        if (v && *v >= '0' && *v < '0' + PAGE_COUNT && !deck_locked) {
             go(*v - '0', now);
             last_input = now;
         }
@@ -616,7 +693,7 @@ static int animating(uint32_t now) {
                 return 1;
             if (D.fb[i].phase != FB_NONE && now - D.fb[i].since < 6200)
                 return 1; /* to clear the feedback on time */
-            if (!strcmp(D.tiles[i].state, "WORK") && D.online && !D.reduce_motion)
+            if (!strcmp(D.tiles[i].state, "WORK") && D.online && !D.reduce_motion && D.theme == THEME_GLASS)
                 return 1;
         }
         if (D.toast[0] && (int32_t)(D.toast_until - now) > -100)
@@ -671,8 +748,11 @@ static void tick(uint32_t now) {
         last_poll = now;
         poll_touch(now);
     }
-    /* ambient and transitions at ~33 fps, other motion at 25 fps, static pages only on change */
+    /* ambient and transitions at ~33 fps, other motion at 25 fps, static pages only on change;
+       the Braun clock without a sweeping hand only needs its seconds */
     uint32_t interval = D.trans || D.page == PAGE_AMBIENT ? 30 : 40;
+    if (!D.trans && D.page == PAGE_AMBIENT && D.theme == THEME_BRAUN && (D.face || D.reduce_motion))
+        interval = 200;
     if ((int32_t)(freeze_until - now) <= 0 && !(LTDC->SRCR & LTDC_SRCR_VBR) && (dirty || (animating(now) && now - last_frame >= interval))) {
         last_frame = now;
         present(now);
@@ -683,6 +763,7 @@ static void deck_init(void) {
     memset(&D, 0, sizeof D);
     D.pressed = -1;
     D.scene = 3;
+    D.theme = THEME_BRAUN; /* the default look until the host sends LOOK|theme|night|face */
     D.f_minutes = preferred_minutes;
     D.session_pages = 1;
     strcpy(D.clock, "--:--");

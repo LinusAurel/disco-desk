@@ -501,9 +501,42 @@ final class AgentServer {
                 if trusted(client) { serve(client) } else { close(client) }
             }
         }
+        // The agent shares the app's bundle id, so Finder, Dock and Spotlight send their open
+        // request here. Hand it on to a fresh window instance. NSApp installs its own handlers
+        // while it finishes launching, so ours go in once the run loop has started.
+        DispatchQueue.main.async {
+            for id in [AEEventID(kAEOpenApplication), AEEventID(kAEReopenApplication)] {
+                NSAppleEventManager.shared().setEventHandler(
+                    LaunchForwarder.shared, andSelector: #selector(LaunchForwarder.open(_:reply:)),
+                    forEventClass: AEEventClass(kCoreEventClass), andEventID: id)
+            }
+        }
         log("agent ready ax=\(Permissions.accessibility)")
         NSApp.run()
         exit(0)
+    }
+
+    final class LaunchForwarder: NSObject {
+        static let shared = LaunchForwarder()
+        private var last = Date.distantPast
+        @objc func open(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+            let window = NSWorkspace.shared.runningApplications.first {
+                $0.bundleIdentifier == Bundle.main.bundleIdentifier && $0.activationPolicy != .prohibited
+                    && $0.processIdentifier != getpid() && !$0.isTerminated
+            }
+            AgentServer.log("open request -> \(window == nil ? "new window" : "activate")")
+            if let window {
+                DistributedNotificationCenter.default().postNotificationName(
+                    .init("de.disco-desk.show"), object: nil, userInfo: nil, deliverImmediately: true)
+                window.activate()
+                return
+            }
+            guard Date().timeIntervalSince(last) > 3 else { return }
+            last = Date()
+            let config = NSWorkspace.OpenConfiguration()
+            config.createsNewApplicationInstance = true
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
+        }
     }
 
     /// Only this app bundle and the Disco Desk host service may borrow the agent's permissions.
@@ -549,7 +582,9 @@ final class AgentServer {
         out.withUnsafeBytes { _ = write(client, $0.baseAddress, out.count) }
     }
 
-    private func log(_ text: String) {
+    private func log(_ text: String) { Self.log(text) }
+
+    static func log(_ text: String) {
         let stamp = ISO8601DateFormatter().string(from: Date())
         FileHandle.standardError.write("\(stamp) \(text)\n".data(using: .utf8)!)
     }
