@@ -519,10 +519,16 @@ final class AgentServer {
     final class LaunchForwarder: NSObject {
         static let shared = LaunchForwarder()
         private var last = Date.distantPast
+        private let started = Date()
         @objc func open(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
             let window = NSWorkspace.shared.runningApplications.first {
                 $0.bundleIdentifier == Bundle.main.bundleIdentifier && $0.activationPolicy != .prohibited
                     && $0.processIdentifier != getpid() && !$0.isTerminated
+            }
+            // launchd starting the agent (login, restart) delivers an open event too; that one is no request
+            if Date().timeIntervalSince(started) < 3 {
+                AgentServer.log("open request at start ignored")
+                return
             }
             AgentServer.log("open request -> \(window == nil ? "new window" : "activate")")
             if let window {
