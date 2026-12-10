@@ -188,18 +188,18 @@ struct SyncBadge: View {
             switch model.sync {
             case .unsaved: Pill(text: "Ungespeichert", color: Ink.amber)
             case .local: Pill(text: "Nur lokal gespeichert", color: Ink.blue)
-            case .board: Pill(text: "Auf dem Board", color: Ink.jade)
-            case .offline: Pill(text: "Board offline", color: Ink.coral)
+            case .board: Pill(text: "Auf dem Deck", color: Ink.jade)
+            case .offline: Pill(text: "Deck offline", color: Ink.coral)
             }
             Text(detail).font(Ink.font(11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
         }
     }
     var detail: String {
         switch model.sync {
-        case .unsaved: "⌘S speichert und schickt es ans Board."
-        case .local: "Gespeichert, das Board hat es noch nicht bestätigt."
-        case .board: "Rev \(model.revision.prefix(4)) bestätigt."
-        case .offline: "Gespeichert. Es geht ans Board, sobald es verbunden ist."
+        case .unsaved: "⌘S speichert und schickt die Änderung ans Deck."
+        case .local: "Lokal gespeichert, wird ans Deck gesendet …"
+        case .board: "Das Deck hat diese Einstellung übernommen."
+        case .offline: "Lokal gespeichert. Geht ans Deck, sobald es verbunden ist."
         }
     }
 }
@@ -217,7 +217,7 @@ struct DeckEditor: View {
                 VStack(alignment: .leading, spacing: 10) {
                     DeckPreview(model: model, page: 0, scale: doubled ? 2 : 1)
                     HStack {
-                        Text(doubled ? "2× vergrößert" : "1:1 – so groß wie auf dem Board").font(Ink.font(11)).foregroundStyle(Ink.dim)
+                        Text(doubled ? "2× vergrößert" : "1:1 – so groß wie auf dem Deck").font(Ink.font(11)).foregroundStyle(Ink.dim)
                         Spacer()
                         Toggle("2×", isOn: $model.doubled).toggleStyle(.switch).controlSize(.mini)
                     }.frame(width: 480 * (doubled ? 2 : 1) + 28)
@@ -354,10 +354,10 @@ struct FocusPane: View {
                         switch state {
                         case 1:
                             Button("Pause") { model.focus("pause") }.keyboardShortcut("p")
-                            Button("Abschließen") { model.focus("finish") }
+                            Button("Fertig") { model.focus("finish") }.help("Schließt den Block ab und zählt ihn")
                         case 2:
                             Button("Weiter") { model.focus("resume") }.buttonStyle(.borderedProminent).tint(Ink.amber).keyboardShortcut("p")
-                            Button("Abschließen") { model.focus("finish") }
+                            Button("Fertig") { model.focus("finish") }.help("Schließt den Block ab und zählt ihn")
                         case 3:
                             Button("Neuer Block") { model.focus("start") }.buttonStyle(.borderedProminent).tint(Ink.amber)
                             Button("5 min Pause") { model.focus("break") }
@@ -365,7 +365,7 @@ struct FocusPane: View {
                             Button("Start") { model.focus("start") }.buttonStyle(.borderedProminent).tint(Ink.amber).keyboardShortcut(.return, modifiers: .command)
                         }
                     }
-                    Text("Das Board zählt auch ohne Mac weiter. Startet es neu, setzt der Mac den Block mit der richtigen Restzeit fort.")
+                    Text("Das Deck zählt auch ohne Mac weiter. Startet das Deck neu, setzt der Mac den Block mit der richtigen Restzeit fort.")
                         .font(Ink.font(11)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
                     Divider().overlay(Ink.line)
                     SectionHeading("Blocklänge")
@@ -433,12 +433,17 @@ struct StatePane: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Zustand").font(Ink.font(26, .semibold))
             HStack(alignment: .top, spacing: 16) {
-                card("Board", model.status?.online == true ? "verbunden" : "nicht verbunden",
+                card("Deck", model.status?.online == true ? "verbunden" : "nicht verbunden",
                      model.status?.board.map { $0.contains("DECK 3") ? "Firmware v3" : $0 } ?? "Kabel und Hostdienst prüfen",
                      model.status?.online == true ? Ink.jade : Ink.coral)
                 let s = model.status?.lastSwitch
                 card("Letzter Wechsel", s.map { $0.ok ? "\($0.ms ?? 0) ms" : "fehlgeschlagen" } ?? "–",
-                     s.map { ($0.ok ? ($0.title ?? "") : ($0.detail ?? "")).replacingOccurrences(of: #"\s*\(via [^)]*\)$"#, with: "", options: .regularExpression) } ?? "",
+                     s.map { sw in
+                         let what = (sw.ok ? (sw.title ?? "") : "\(sw.title ?? "") – \(sw.detail ?? "")")
+                             .replacingOccurrences(of: #"\s*\(via [^)]*\)$"#, with: "", options: .regularExpression)
+                         let when = sw.at.map { Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) } ?? ""
+                         return when.isEmpty ? what : "\(when) · \(what)"
+                     } ?? "",
                      s.map { $0.ok ? Ink.jade : Ink.coral } ?? Ink.dim)
             }
             VStack(alignment: .leading, spacing: 10) {
