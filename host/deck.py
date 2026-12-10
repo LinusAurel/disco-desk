@@ -408,9 +408,14 @@ class Model:
         items += claude_sessions(self.seen)
         with suppress(OSError):
             write_json(SEEN, self.seen)
-        # positions stay put: newest start first, never re-sorted by state
-        items.sort(key=lambda s: -s["started"])
-        self.sessions = distinguish(items[:32])
+        # positions stay put: newest start first, never re-sorted by state.
+        # Ended sessions follow on the last page, only the few that ended recently.
+        live = sorted((s for s in items if s["state"] != "ENDED"), key=lambda s: -s["started"])
+        ended = sorted(
+            (s for s in items if s["state"] == "ENDED" and time.time() - s["stamp"] < 3 * 3600),
+            key=lambda s: -s["stamp"],
+        )
+        self.sessions = distinguish((live + ended[:4])[:32])
         self.apps = os.popen("lsappinfo list 2>/dev/null").read()
 
     def pages(self):
