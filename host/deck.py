@@ -986,7 +986,7 @@ class Deck:
 
     def push_theme(self, force=False):
         look = appearance(self.config)
-        line = f"L|{THEMES.index(look['theme'])}|{int(look['night'])}|{look['face']}"
+        line = f"LOOK|{THEMES.index(look['theme'])}|{int(look['night'])}|{look['face']}"
         if force or line != self.theme_line:
             self.theme_line = line
             self.send(line)
@@ -1248,6 +1248,7 @@ class Deck:
             "PING",
             "METRICS",
             "C",
+            "MSG",
         }:
             self.reply = ""
             self.send(cmd["line"])
