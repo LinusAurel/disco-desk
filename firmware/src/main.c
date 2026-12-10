@@ -82,6 +82,7 @@ static unsigned front, frames;
 static int dirty = 1, saver_seconds = 120, preferred_minutes = 25, before_ambient;
 static uint32_t deadline, last_input, last_frame, press_time;
 static int session_bank = 1;
+static uint32_t freeze_until; /* holds the displayed frame still while the host reads it */
 #include "graphics.inc"
 #include "visual.inc"
 
@@ -250,7 +251,7 @@ static void tap_tile(int i, uint32_t now) {
         toast("Am Mac im Deck-Editor belegen", now);
         return;
     }
-    if (f->phase == FB_PENDING && now - f->since < 6000)
+    if (f->phase == FB_PENDING && now - f->since < 30000)
         return; /* a second fast tap would only queue the same switch */
     *f = (Feedback){t->token, now, FB_PENDING, "", ""};
     char msg[48];
@@ -571,6 +572,14 @@ static void process(char *line) {
         }
         return;
     }
+    if (!strcmp(type, "FREEZE")) {
+        char *v = field(&save);
+        int ms = v ? atoi(v) : 0;
+        freeze_until = now + (uint32_t)(ms < 0 ? 0 : ms > 20000 ? 20000 : ms);
+        if (D.online && ms > 0)
+            heartbeat = freeze_until; /* the host is busy reading, not gone */
+        return;
+    }
     if (!strcmp(type, "SIM")) {
         char *f[5];
         for (int j = 0; j < 5; j++)
@@ -621,7 +630,7 @@ static void tick(uint32_t now) {
         dirty = 1;
     }
     for (int i = 0; i < 4; i++)
-        if (D.fb[i].phase == FB_PENDING && now - D.fb[i].since > 6000) {
+        if (D.fb[i].phase == FB_PENDING && now - D.fb[i].since > 30000) {
             D.fb[i].phase = FB_ERR;
             D.fb[i].since = now;
             strcpy(D.fb[i].title, "Keine Antwort");
@@ -648,7 +657,7 @@ static void tick(uint32_t now) {
     }
     /* ambient and transitions at ~33 fps, other motion at 25 fps, static pages only on change */
     uint32_t interval = D.trans || D.page == PAGE_AMBIENT ? 30 : 40;
-    if (!(LTDC->SRCR & LTDC_SRCR_VBR) && (dirty || (animating(now) && now - last_frame >= interval))) {
+    if ((int32_t)(freeze_until - now) <= 0 && !(LTDC->SRCR & LTDC_SRCR_VBR) && (dirty || (animating(now) && now - last_frame >= interval))) {
         last_frame = now;
         present(now);
     }

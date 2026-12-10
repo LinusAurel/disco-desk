@@ -65,7 +65,7 @@ static const char *ui_state_word(const char *s) {
     if (ui_eq(s, "APP"))
         return "läuft";
     if (ui_eq(s, "OFF"))
-        return "zu";
+        return "aus";
     if (ui_eq(s, "IDLE"))
         return "bereit";
     return "";
@@ -273,7 +273,7 @@ static void ui_tile(int i) {
     /* second line: identity on the left, state or feedback on the right */
     int ly = y + 50;
     if (phase == FB_PENDING) {
-        txt(x + 14, ly, "öffne …", 16, C_AMBER);
+        txt(x + 14, ly, age > 4000 ? "startet noch …" : "öffne …", 16, C_AMBER);
         if (ui_motion()) {
             int span = TILE_W - 40, p = (int)((D.ms - f->since) / 6 % (unsigned)(span + 40)) - 40;
             for (int k = 0; k < 40; k++)
