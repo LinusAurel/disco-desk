@@ -68,14 +68,14 @@ int main(int argc, char **argv) {
     save(dir, "04-start-ok");
     base();
     D.fb[0] = (Feedback){1, D.ms - 300, FB_ERR, "Sitzung beendet", ""};
-    strcpy(D.toast, "Erneut tippen: im Terminal fortsetzen");
+    strcpy(D.toast, "Tippen setzt sie in Terminal fort");
     D.toast_until = D.ms + 4000;
     save(dir, "05-start-ended");
     base();
     D.online = 0;
     strcpy(D.clock, "09:41");
     D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac nicht verbunden", ""};
-    strcpy(D.toast, "USB-Kabel prüfen · Mac aufwecken");
+    strcpy(D.toast, "Mac nicht erreichbar · Kabel prüfen");
     D.toast_until = D.ms + 4000;
     save(dir, "06-start-offline");
     base();
