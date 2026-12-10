@@ -123,9 +123,11 @@ static void focus_report(void) {
              D.f_minutes, D.f_today);
     send_line(msg);
 }
+static void go(int page, uint32_t now);
+static void copy(char *dst, size_t n, const char *src);
 static void focus_end_text(void) {
     D.f_end_known = 0;
-    if (strlen(D.clock) != 5 || D.clock[2] != ':' || D.f_state != F_RUNNING)
+    if (!b_clock_valid() || D.f_state != F_RUNNING)
         return;
     int m = (D.clock[0] - '0') * 600 + (D.clock[1] - '0') * 60 + (D.clock[3] - '0') * 10 + (D.clock[4] - '0');
     m = (m + (D.f_left + 59) / 60) % 1440;
@@ -183,9 +185,11 @@ static void focus_tick(uint32_t now) {
         } else {
             focus_start(now, 1);
         }
-        if (D.page == PAGE_AMBIENT)
-            D.trans = 2, D.trans_start = now;
-        D.page = PAGE_FOCUS;
+        if (!deck_locked) { /* a locked deck keeps showing only the clock */
+            if (D.page == PAGE_AMBIENT)
+                D.trans = 2, D.trans_start = now;
+            go(PAGE_FOCUS, now);
+        }
         last_input = now;
         dirty = 1;
     }
@@ -207,7 +211,7 @@ static void request_bank(int bank) {
     send_line(msg);
 }
 static void go(int page, uint32_t now) {
-    if (page == D.page)
+    if (page == D.page || (deck_locked && page != PAGE_AMBIENT))
         return;
     if (page == PAGE_AMBIENT) {
         before_ambient = D.page;
@@ -225,7 +229,7 @@ static void go(int page, uint32_t now) {
     dirty = 1;
 }
 static void toast(const char *s, uint32_t now) {
-    snprintf(D.toast, sizeof D.toast, "%s", s);
+    copy(D.toast, sizeof D.toast, s);
     D.toast_until = now + 5000;
 }
 
@@ -369,6 +373,8 @@ static void display_set(int on) {
     if (on == !display_off)
         return;
     display_off = !on;
+    t_held = 0; /* a stroke cut by the panel switching off must not fire on the next touch */
+    D.pressed = -1;
     if (on)
         BSP_LCD_DisplayOn();
     else
@@ -486,7 +492,8 @@ static void process(char *line) {
         return;
     if (!strcmp(type, "S")) { /* S|HH:MM|date|session_pages */
         char *clock = field(&save), *date = field(&save), *pages = field(&save);
-        if (!clock || strlen(clock) != 5 || clock[2] != ':' || !date || !pages)
+        if (!clock || strlen(clock) != 5 || clock[0] < '0' || clock[0] > '2' || clock[1] < '0' || clock[1] > '9' ||
+            clock[2] != ':' || clock[3] < '0' || clock[3] > '5' || clock[4] < '0' || clock[4] > '9' || !date || !pages)
             return;
         if (strcmp(D.clock, clock) || !D.online)
             dirty = 1;
@@ -595,7 +602,7 @@ static void process(char *line) {
             D.last_ms = atoi(v);
         return;
     }
-    if (!strcmp(type, "F")) { /* F|state|break|total|left|blocks|minutes, from the Mac or a restore */
+    if (!strcmp(type, "F")) { /* F|state|break|total|left|blocks|minutes[|today seconds], from the Mac or a restore */
         char *f[6];
         for (int j = 0; j < 6; j++)
             if (!(f[j] = field(&save)))
@@ -608,8 +615,12 @@ static void process(char *line) {
         D.f_break = atoi(f[1]) != 0;
         D.f_total = total;
         D.f_left = left;
-        D.f_blocks = atoi(f[4]);
+        int blocks = atoi(f[4]);
+        D.f_blocks = blocks < 0 ? 0 : blocks > 999 ? 999 : blocks;
         D.f_minutes = mins;
+        char *today = field(&save); /* the host restores the day's total after a board restart */
+        if (today && atoi(today) >= 0 && atoi(today) <= 86400)
+            D.f_today = atoi(today);
         if (st == F_RUNNING)
             deadline = now + (uint32_t)left * 1000;
         focus_end_text();
@@ -639,8 +650,9 @@ static void process(char *line) {
     if (!strcmp(type, "LOCK")) { /* LOCK|1 shows the clock and keeps it until LOCK|0 */
         char *v = field(&save);
         if (v && (*v == '0' || *v == '1') && !v[1]) {
+            int was = deck_locked;
             deck_locked = *v == '1';
-            if (deck_locked) {
+            if (deck_locked && !was) { /* the host repeats the state; only a change acts */
                 display_set(1);
                 go(PAGE_AMBIENT, now);
             }
@@ -661,7 +673,7 @@ static void process(char *line) {
         int ms = v ? atoi(v) : 0;
         freeze_until = now + (uint32_t)(ms < 0 ? 0 : ms > 20000 ? 20000 : ms);
         if (D.online && ms > 0)
-            heartbeat = freeze_until; /* the host is busy reading, not gone */
+            heartbeat = now; /* the host is busy reading, not gone; tick() allows for the freeze */
         return;
     }
     if (!strcmp(type, "SIM")) {
@@ -669,11 +681,15 @@ static void process(char *line) {
         for (int j = 0; j < 5; j++)
             if (!(f[j] = field(&save)))
                 return;
-        sim_x0 = atoi(f[0]);
-        sim_y0 = atoi(f[1]);
-        sim_x1 = atoi(f[2]);
-        sim_y1 = atoi(f[3]);
-        sim_ms = atoi(f[4]);
+        int ms = atoi(f[4]);
+        if (ms < 0 || ms > 5000)
+            return;
+#define SIM_CLAMP(v, hi) ((v) < 0 ? 0 : (v) > (hi) ? (hi) : (v))
+        sim_x0 = SIM_CLAMP(atoi(f[0]), W - 1);
+        sim_y0 = SIM_CLAMP(atoi(f[1]), H - 1);
+        sim_x1 = SIM_CLAMP(atoi(f[2]), W - 1);
+        sim_y1 = SIM_CLAMP(atoi(f[3]), H - 1);
+        sim_ms = ms;
         sim_start = now;
         sim_active = 1;
         return;
@@ -710,7 +726,7 @@ static int animating(uint32_t now) {
 
 static void tick(uint32_t now) {
     sim_tick(now);
-    if (D.online && now - heartbeat > 8000) {
+    if (D.online && (int32_t)(now - heartbeat) > 8000 && (int32_t)(now - freeze_until) > 8000) {
         D.online = 0;
         for (int i = 0; i < 4; i++)
             if (D.fb[i].phase == FB_PENDING)
