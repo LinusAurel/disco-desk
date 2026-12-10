@@ -1,6 +1,7 @@
 """Local macOS companion for the Disco Desk USB touch display."""
 
 import argparse
+from contextlib import contextmanager
 import ctypes
 from functools import lru_cache
 import datetime as dt
@@ -44,8 +45,14 @@ end run
 """
 
 
+@contextmanager
 def db(path):
-    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.25)
+    # sqlite3's own context manager only commits; it never closes the handle.
+    conn = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.25)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def ascii_field(value, limit):
