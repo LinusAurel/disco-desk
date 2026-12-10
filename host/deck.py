@@ -986,7 +986,7 @@ class Deck:
 
     def push_theme(self, force=False):
         look = appearance(self.config)
-        line = f"T|{THEMES.index(look['theme'])}|{int(look['night'])}|{look['face']}"
+        line = f"L|{THEMES.index(look['theme'])}|{int(look['night'])}|{look['face']}"
         if force or line != self.theme_line:
             self.theme_line = line
             self.send(line)
