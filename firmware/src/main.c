@@ -5,24 +5,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CARDS 4
-#define BG 0xff101518U
-#define PANEL 0xff20282eU
-#define WHITE 0xfff0f3f1U
-#define MUTED 0xff9aa9aeU
-#define ACCENT 0xff88dac4U
-typedef struct {
-    char label[22], state[9], detail[26];
-    uint32_t token;
-} Card;
-static Card cards[CARDS];
+#include "deck.h"
+
+static Deck D;
 static UART_HandleTypeDef uart;
 static volatile uint16_t head, tail;
 static volatile uint8_t overflow;
 static uint8_t queue[1024];
 static uint32_t heartbeat, last_poll, touch_count;
-static int online, touch_ok, selected = -1;
-static const char *names[] = {"Codex", "Claude Code", "Muse", "Aktion"};
+static int touch_ok;
 
 void SysTick_Handler(void) { HAL_IncTick(); }
 void USART1_IRQHandler(void) {
@@ -87,148 +78,301 @@ static void send_line(const char *s) {
 #define H 272
 #define FRAME_BYTES (W * H * 4)
 static uint32_t *surface;
-static unsigned front, anim, frames;
-static int page, before_sleep, timer_running, timer_minutes = 25, timer_left = 1500;
-static int preferred_minutes = 25, saver_seconds = 120, scene_id, break_mode;
-static int focus_done, cpu_pct = -1, dirty = 1, bank;
-static uint32_t deadline, last_input, last_frame, press_time, pressed_token;
-static char clock_text[6] = "--:--";
+static unsigned front, frames;
+static int dirty = 1, saver_seconds = 120, preferred_minutes = 25, before_ambient;
+static uint32_t deadline, last_input, last_frame, press_time;
+static int session_bank = 1;
+static uint32_t freeze_until; /* holds the displayed frame still while the host reads it */
 #include "graphics.inc"
+/* SDRAM after the two frame buffers holds the cached backdrop */
+#define UI_BACKDROP ((uint32_t *)(LCD_FB_START_ADDRESS + 2 * FRAME_BYTES))
 #include "visual.inc"
 
-static void present(void) {
+/* paint cost and frame pacing, read with METRICS */
+static uint32_t m_paint_sum, m_paint_max, m_count, m_gap_max, m_last_present;
+
+static void present(uint32_t now) {
     unsigned back = front ^ 1;
     surface = (uint32_t *)(LCD_FB_START_ADDRESS + back * FRAME_BYTES);
+    D.ms = now;
+    uint32_t c0 = DWT->CYCCNT;
     paint();
+    uint32_t us = (DWT->CYCCNT - c0) / 200;
     __DSB();
     LTDC_Layer1->CFBAR = (uint32_t)surface;
     LTDC->SRCR = LTDC_SRCR_VBR;
     front = back;
     frames++;
     dirty = 0;
+    m_paint_sum += us;
+    m_count++;
+    if (us > m_paint_max)
+        m_paint_max = us;
+    if (m_last_present && now - m_last_present > m_gap_max && D.page == PAGE_AMBIENT)
+        m_gap_max = now - m_last_present;
+    m_last_present = now;
 }
 
-static int slot(int x, int y) {
-    x -= 10;
-    y -= 47;
-    if (x < 0 || y < 0 || x >= 460 || y >= 168 || x % 235 >= 225 || y % 87 >= 81)
-        return -1;
-    return (y / 87) * 2 + x / 235;
+/* ---- focus: the board is the clock while powered ----------------------- */
+static void focus_report(void) {
+    char msg[80];
+    snprintf(msg, sizeof msg, "FOCUS|%d|%d|%d|%d|%d|%d|%d\n", D.f_state, D.f_break, D.f_total, D.f_left, D.f_blocks,
+             D.f_minutes, D.f_today);
+    send_line(msg);
 }
-
-static void switch_bank(int delta) {
-    if (!online)
+static void focus_end_text(void) {
+    D.f_end_known = 0;
+    if (strlen(D.clock) != 5 || D.clock[2] != ':' || D.f_state != F_RUNNING)
         return;
-    bank = (bank + delta + 4) % 4;
-    for (int i = 0; i < 4; i++) {
-        memset(&cards[i], 0, sizeof cards[i]);
-        strcpy(cards[i].label, "...");
+    int m = (D.clock[0] - '0') * 600 + (D.clock[1] - '0') * 60 + (D.clock[3] - '0') * 10 + (D.clock[4] - '0');
+    m = (m + (D.f_left + 59) / 60) % 1440;
+    snprintf(D.f_end, sizeof D.f_end, "%02d:%02d", m / 60, m % 60);
+    D.f_end_known = 1;
+}
+static void focus_start(uint32_t now, int brk) {
+    D.f_break = brk;
+    D.f_total = brk ? 300 : D.f_minutes * 60;
+    D.f_left = D.f_total;
+    D.f_state = F_RUNNING;
+    deadline = now + (uint32_t)D.f_left * 1000;
+    focus_end_text();
+    focus_report();
+}
+static void focus_pause(uint32_t now) {
+    int32_t ms = (int32_t)(deadline - now);
+    D.f_left = ms <= 0 ? 0 : (ms + 999) / 1000;
+    D.f_state = F_PAUSED;
+    focus_report();
+}
+static void focus_resume(uint32_t now) {
+    D.f_state = F_RUNNING;
+    deadline = now + (uint32_t)D.f_left * 1000;
+    focus_end_text();
+    focus_report();
+}
+static void focus_finish(void) {
+    if (!D.f_break) {
+        D.f_blocks++;
+        D.f_today += D.f_total - D.f_left;
+        D.f_last = (D.f_total - D.f_left + 30) / 60;
     }
-    char out[] = "BANK 0\n";
-    out[5] += (char)bank;
-    send_line(out);
+    D.f_state = F_DONE;
+    D.f_left = 0;
+    D.f_hold = 0;
+    focus_report();
+}
+static void focus_tick(uint32_t now) {
+    if (D.f_state != F_RUNNING)
+        return;
+    int32_t ms = (int32_t)(deadline - now);
+    int left = ms <= 0 ? 0 : (ms + 999) / 1000;
+    if (left != D.f_left) {
+        D.f_left = left;
+        dirty = 1;
+    }
+    if (!left) {
+        int was_break = D.f_break;
+        focus_finish();
+        if (was_break) {
+            D.f_break = 0;
+            D.f_state = F_READY;
+            focus_report();
+        } else {
+            focus_start(now, 1);
+        }
+        if (D.page == PAGE_AMBIENT)
+            D.trans = 2, D.trans_start = now;
+        D.page = PAGE_FOCUS;
+        last_input = now;
+        dirty = 1;
+    }
+}
+
+/* ---- pages and tiles --------------------------------------------------- */
+static void request_bank(int bank) {
+    char msg[24];
+    D.bank = bank;
+    for (int i = 0; i < 4; i++) {
+        memset(&D.tiles[i], 0, sizeof D.tiles[i]);
+        strcpy(D.tiles[i].state, "IDLE");
+        strcpy(D.tiles[i].title, "…");
+        D.tiles[i].hue = 255;
+        D.tiles[i].icon = ICON_APP;
+        memset(&D.fb[i], 0, sizeof D.fb[i]);
+    }
+    snprintf(msg, sizeof msg, "BANK|%d\n", bank);
+    send_line(msg);
+}
+static void go(int page, uint32_t now) {
+    if (page == D.page)
+        return;
+    if (page == PAGE_AMBIENT) {
+        before_ambient = D.page;
+        D.trans = 1;
+        D.trans_from = D.page;
+        D.trans_start = now;
+    }
+    D.page = page;
+    if (page == PAGE_START && D.bank != 0)
+        request_bank(0);
+    if (page == PAGE_SESSIONS && D.bank != session_bank)
+        request_bank(session_bank);
+    if (page == PAGE_FOCUS && D.bank != 0)
+        request_bank(0); /* the focus page counts and offers what waits on the start page */
     dirty = 1;
 }
-
-static void gesture(int x, int y, int endx, int endy, uint32_t now) {
-    int dx = endx - x, dy = endy - y;
-    if (abs(dx) > 40 && abs(dx) * 5 > abs(dy) * 7) {
-        page = (page + (dx < 0 ? 1 : 2)) % 3;
-        return;
-    }
-    if (page == 0 && abs(dy) > 36 && abs(dy) > abs(dx)) {
-        switch_bank(dy < 0 ? 1 : -1);
-        return;
-    }
-    if (abs(dx) > 20 || abs(dy) > 20)
-        return;
-    if (page == 0 && y < 41 && endy < 41 && x < 320) {
-        switch_bank(1);
-        return;
-    }
-    if (y >= 221 && endy >= 221) {
-        page = x / 160;
-        return;
-    }
-    if (page == 0 && online) {
-        int i = slot(x, y);
-        if (i >= 0 && slot(endx, endy) == i && pressed_token) {
-            char msg[40];
-            snprintf(msg, sizeof msg, "TAP %d %lu\n", i, (unsigned long)pressed_token);
-            send_line(msg);
-        }
-    } else if (page == 1 && y >= 145 && y <= 211) {
-        if (x >= 10 && x <= 232) {
-            if (timer_running) {
-                timer_running = 0;
-            } else {
-                if (!timer_left)
-                    timer_left = timer_minutes * 60;
-                deadline = now + (uint32_t)timer_left * 1000;
-                timer_running = 1;
-                focus_done = 0;
-            }
-        } else if (x >= 245 && x <= 469) {
-            if (focus_done && !break_mode) {
-                break_mode = 1;
-                timer_minutes = 5;
-                timer_left = 300;
-                focus_done = 0;
-                timer_running = 1;
-                deadline = now + 300000;
-                return;
-            }
-            if (timer_running && now - press_time < 650)
-                return;
-            if (break_mode) {
-                break_mode = 0;
-                timer_minutes = preferred_minutes;
-                timer_left = 0;
-            }
-            if (!timer_running && timer_left == timer_minutes * 60)
-                timer_minutes = timer_minutes == preferred_minutes ? (preferred_minutes == 50 ? 25 : 50)
-                                                                   : preferred_minutes;
-            timer_running = focus_done = 0;
-            timer_left = timer_minutes * 60;
-        }
-    } else if (page == 2 && y >= 152 && y <= 211) {
-        before_sleep = 2;
-        page = 3;
-    }
+static void toast(const char *s, uint32_t now) {
+    snprintf(D.toast, sizeof D.toast, "%s", s);
+    D.toast_until = now + 5000;
 }
 
+static int hit(int x, int y) { return ui_hit(x, y); }
+
+static void tap_tile(int i, uint32_t now) {
+    Tile *t = &D.tiles[i];
+    Feedback *f = &D.fb[i];
+    if (!D.online) {
+        *f = (Feedback){t->token, now, FB_OFFLINE, "Mac nicht verbunden", ""};
+        toast("Mac nicht erreichbar · Kabel prüfen", now);
+        return;
+    }
+    if (!strcmp(t->state, "EMPTY") || !t->token) {
+        toast("Am Mac im Deck-Editor belegen", now);
+        return;
+    }
+    static uint32_t last[4];
+    if (f->phase == FB_PENDING && now - f->since < 30000)
+        return; /* a second fast tap would only queue the same switch */
+    if (last[i] && now - last[i] < 350)
+        return; /* a bounce or double tap right after a quick answer */
+    last[i] = now;
+    *f = (Feedback){t->token, now, FB_PENDING, "", ""};
+    char msg[48];
+    snprintf(msg, sizeof msg, "TAP|%d|%lu|%d\n", i, (unsigned long)t->token, D.bank);
+    send_line(msg);
+}
+
+static void end_break(void) {
+    D.f_break = 0;
+    D.f_state = F_READY;
+    D.f_left = 0;
+    focus_report();
+}
+static void press_focus(int id, uint32_t now) {
+    if (id >= ID_LENGTH && id < ID_LENGTH + 4) {
+        D.f_minutes = lengths[id - ID_LENGTH];
+        focus_start(now, 0);
+    } else if (id == ID_PAUSE) {
+        if (D.f_state == F_RUNNING)
+            focus_pause(now);
+        else if (D.f_state == F_PAUSED)
+            focus_resume(now);
+    } else if (id == ID_NEXT) {
+        D.f_break = 0;
+        focus_start(now, 0);
+    } else if (id == ID_ENDBREAK) {
+        end_break();
+    }
+}
+static void set_scene(int scene, uint32_t now) {
+    D.scene = (scene + AMB_SCENES) % AMB_SCENES;
+    D.scene_at = now ? now : 1;
+    char msg[16];
+    snprintf(msg, sizeof msg, "SCENE|%d\n", D.scene);
+    send_line(msg);
+}
+
+static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
+    int dx = ex - sx, dy = ey - sy;
+    if (abs(dx) > 50 && abs(dx) > abs(dy) * 2) {
+        int p = D.page + (dx < 0 ? 1 : -1);
+        if (p >= 0 && p < PAGE_COUNT)
+            go(p, now);
+        return;
+    }
+    if (D.page == PAGE_SESSIONS && abs(dy) > 40 && abs(dy) > abs(dx) * 2 && D.session_pages > 1) {
+        session_bank = (session_bank - 1 + (dy < 0 ? 1 : -1) + D.session_pages) % D.session_pages + 1;
+        request_bank(session_bank);
+        return;
+    }
+    if (id < 0 || hit(ex, ey) != id)
+        return; /* finger slid off: no action */
+    if (id >= ID_DOT && id < ID_DOT + PAGE_COUNT)
+        go(id - ID_DOT, now);
+    else if (id < 4)
+        tap_tile(id, now);
+    else if (id == ID_WAITING || id == ID_WAITING + 1)
+        tap_tile(break_wait[id - ID_WAITING], now);
+    else if (id != ID_FINISH)
+        press_focus(id, now);
+}
+
+/* ---- touch: one path for the panel and for SIM injection --------------- */
+static int t_held, t_wake, t_sx, t_sy, t_ex, t_ey;
+static void touch_event(int down, int x, int y, uint32_t now) {
+    if (down) {
+        t_ex = x;
+        t_ey = y;
+        last_input = now;
+        if (!t_held) {
+            t_held = 1;
+            t_sx = x;
+            t_sy = y;
+            press_time = now;
+            touch_count++;
+            t_wake = D.page == PAGE_AMBIENT;
+            if (t_wake) {
+                D.pressed = -1; /* decided on release: a swipe changes the scene, a tap wakes */
+            } else {
+                D.pressed = hit(x, y);
+            }
+            dirty = 1;
+        } else if (D.pressed >= 0 && hit(x, y) != D.pressed && D.pressed != 21) {
+            D.pressed = -1;
+            dirty = 1;
+        }
+    } else if (t_held) {
+        t_held = 0;
+        int id = D.pressed;
+        D.pressed = -1;
+        D.f_hold = 0;
+        last_input = now;
+        if (!t_wake) {
+            release(id, t_sx, t_sy, t_ex, t_ey, now);
+        } else if (abs(t_ex - t_sx) > 50 && abs(t_ex - t_sx) > abs(t_ey - t_sy) * 2) {
+            set_scene(D.scene + (t_ex < t_sx ? 1 : -1), now);
+        } else {
+            D.page = before_ambient == PAGE_AMBIENT ? PAGE_START : before_ambient;
+            D.trans = 2;
+            D.trans_start = now;
+        }
+        dirty = 1;
+    }
+}
 static void poll_touch(uint32_t now) {
-    static int held, wake, sx, sy, ex, ey;
     TS_StateTypeDef t = {0};
     if (BSP_TS_GetState(&t) != TS_OK)
         return;
-    if (t.touchDetected) {
-        if (t.touchX[0] >= W || t.touchY[0] >= H)
-            return;
-        ex = W - 1 - t.touchX[0];
-        ey = H - 1 - t.touchY[0];
-        last_input = now;
-        if (!held) {
-            sx = ex;
-            sy = ey;
-            press_time = now;
-            held = 1;
-            touch_count++;
-            wake = (page == 3);
-            if (wake)
-                page = before_sleep;
-            selected = (page == 0 && !wake) ? slot(ex, ey) : -1;
-            pressed_token = selected >= 0 ? cards[selected].token : 0;
-            dirty = 1;
-        }
-    } else if (held) {
-        held = 0;
-        selected = -1;
-        last_input = now;
-        if (!wake)
-            gesture(sx, sy, ex, ey, now);
-        dirty = 1;
+    if (t.touchDetected && t.touchX[0] < W && t.touchY[0] < H)
+        touch_event(1, W - 1 - t.touchX[0], H - 1 - t.touchY[0], now);
+    else if (!t.touchDetected)
+        touch_event(0, 0, 0, now);
+}
+/* SIM|x0|y0|x1|y1|ms replays a raw panel stroke in panel coordinates, after the I2C read. */
+static int sim_active, sim_x0, sim_y0, sim_x1, sim_y1, sim_ms;
+static uint32_t sim_start;
+static void sim_tick(uint32_t now) {
+    if (!sim_active)
+        return;
+    uint32_t t = now - sim_start;
+    if (t > (uint32_t)sim_ms) {
+        touch_event(0, 0, 0, now);
+        sim_active = 0;
+        return;
     }
+    int x = sim_x0 + (sim_x1 - sim_x0) * (int)t / (sim_ms ? sim_ms : 1);
+    int y = sim_y0 + (sim_y1 - sim_y0) * (int)t / (sim_ms ? sim_ms : 1);
+    touch_event(1, W - 1 - x, H - 1 - y, now);
 }
 
 /* RLE snapshot of the displayed buffer, in physical scan order, for bench verification. */
@@ -254,95 +398,327 @@ static void capture(void) {
     if (n)
         HAL_UART_Transmit(&uart, bytes, n, 100);
 }
+
+static char *field(char **save) {
+    char *s = *save, *p = s;
+    if (!s)
+        return NULL;
+    while (*p && *p != '|')
+        p++;
+    if (*p) {
+        *p = 0;
+        *save = p + 1;
+    } else {
+        *save = NULL;
+    }
+    return s;
+}
+static void copy(char *dst, size_t n, const char *src) {
+    /* never cut inside a UTF-8 sequence */
+    size_t k = strlen(src);
+    if (k >= n) {
+        k = n - 1;
+        while (k && ((unsigned char)src[k] & 0xC0) == 0x80)
+            k--;
+    }
+    memcpy(dst, src, k);
+    dst[k] = 0;
+}
+
 static void process(char *line) {
+    uint32_t now = HAL_GetTick();
     if (!strcmp(line, "CAPTURE")) {
         capture();
         return;
     }
     if (!strcmp(line, "PING")) {
         char msg[120];
-        snprintf(msg, sizeof msg, "DECK 2 LCD=%08lx TOUCH=%d TAPS=%lu PAGE=%d FRAMES=%u BANK=%d\n",
-                 (unsigned long)LTDC->GCR, touch_ok, (unsigned long)touch_count, page, frames, bank);
+        snprintf(msg, sizeof msg, "DECK 3 LCD=%08lx TOUCH=%d TAPS=%lu PAGE=%d FRAMES=%u BANK=%d FB=%08lx F=%d\n",
+                 (unsigned long)LTDC->GCR, touch_ok, (unsigned long)touch_count, D.page, frames, D.bank,
+                 (unsigned long)(LCD_FB_START_ADDRESS + front * FRAME_BYTES), D.f_state);
         send_line(msg);
         return;
     }
-    char *save = NULL, *type = strtok_r(line, "|", &save);
+    if (!strcmp(line, "METRICS")) {
+        char msg[120];
+        snprintf(msg, sizeof msg, "METRICS|%lu|%lu|%lu|%lu|%d\n", (unsigned long)m_count,
+                 (unsigned long)(m_count ? m_paint_sum / m_count : 0), (unsigned long)m_paint_max,
+                 (unsigned long)m_gap_max, D.page);
+        send_line(msg);
+        m_paint_sum = m_paint_max = m_count = m_gap_max = 0;
+        return;
+    }
+    char *save = line, *type = field(&save);
     if (!type)
         return;
-    if (!strcmp(type, "SYS")) {
-        char *clock = strtok_r(NULL, "|", &save), *cpu = strtok_r(NULL, "|", &save);
-        if (!clock || strlen(clock) != 5 || clock[2] != ':' || !cpu)
+    if (!strcmp(type, "S")) { /* S|HH:MM|date|session_pages */
+        char *clock = field(&save), *date = field(&save), *pages = field(&save);
+        if (!clock || strlen(clock) != 5 || clock[2] != ':' || !date || !pages)
             return;
-        int load = atoi(cpu);
-        if (strcmp(clock_text, clock) || load != cpu_pct)
+        if (strcmp(D.clock, clock) || !D.online)
             dirty = 1;
-        memcpy(clock_text, clock, 6);
-        cpu_pct = load >= 0 && load <= 100 ? load : -1;
+        memcpy(D.clock, clock, 6);
+        if (D.date[0] && strcmp(D.date, date))
+            D.f_today = 0; /* a new day */
+        copy(D.date, sizeof D.date, date);
+        int p = atoi(pages);
+        D.session_pages = p < 1 ? 1 : p > 8 ? 8 : p;
+        if (session_bank > D.session_pages) {
+            session_bank = 1;
+            if (D.page == PAGE_SESSIONS)
+                request_bank(1);
+        }
+        heartbeat = now;
+        if (!D.online) {
+            D.online = 1;
+            /* the host may have missed our page while away */
+            request_bank(D.bank);
+        }
+        focus_end_text();
         return;
     }
-    if (!strcmp(type, "SHOW")) {
-        char *v = strtok_r(NULL, "|", &save);
-        if (!v || strlen(v) != 1 || *v < '0' || *v > '3')
+    if (!strcmp(type, "T")) { /* T|bank|i|token|state|hue|icon|title|meta */
+        char *f[8];
+        for (int j = 0; j < 8; j++)
+            if (!(f[j] = field(&save)))
+                return;
+        int b = atoi(f[0]), i = atoi(f[1]);
+        if (b != D.bank || i < 0 || i > 3)
             return;
-        if (page != 3)
-            before_sleep = page;
-        page = *v - '0';
-        selected = -1;
-        last_input = HAL_GetTick();
-        dirty = 1;
-        return;
-    }
-    if (!strcmp(type, "CONFIG")) {
-        char *a = strtok_r(NULL, "|", &save), *b = strtok_r(NULL, "|", &save),
-             *revision = strtok_r(NULL, "|", &save);
-        if (!a || !b || !revision || strlen(revision) > 36)
-            return;
-        char *ambient = strtok_r(NULL, "|", &save);
-        int minutes = atoi(a), seconds = atoi(b);
-        if (ambient && *ambient >= '0' && *ambient <= '2')
-            scene_id = *ambient - '0';
-        if (!(minutes == 15 || minutes == 25 || minutes == 45 || minutes == 50) ||
-            !(seconds == 0 || seconds == 30 || seconds == 60 || seconds == 120 || seconds == 300))
-            return;
-        if (preferred_minutes != minutes && !timer_running && timer_left == timer_minutes * 60) {
-            timer_minutes = minutes;
-            timer_left = minutes * 60;
+        Tile t = {0};
+        t.token = strtoul(f[2], NULL, 10);
+        copy(t.state, sizeof t.state, f[3]);
+        t.hue = (uint8_t)atoi(f[4]);
+        t.icon = (uint8_t)atoi(f[5]);
+        copy(t.title, sizeof t.title, f[6]);
+        copy(t.meta, sizeof t.meta, f[7]);
+        if (memcmp(&D.tiles[i], &t, sizeof t)) {
+            if (D.tiles[i].token != t.token)
+                memset(&D.fb[i], 0, sizeof D.fb[i]);
+            D.tiles[i] = t;
             dirty = 1;
         }
-        preferred_minutes = minutes;
-        saver_seconds = seconds;
-        char reply[56];
-        snprintf(reply, sizeof reply, "CONFIG %s\n", revision);
-        send_line(reply);
+        heartbeat = now;
         return;
     }
-    if (strcmp(type, "CARD"))
-        return;
-    char *f[6];
-    for (int j = 0; j < 6; j++) {
-        f[j] = strtok_r(NULL, "|", &save);
-        if (!f[j])
+    if (!strcmp(type, "R")) { /* R|token|ok|title|detail */
+        char *tok = field(&save), *ok = field(&save), *title = field(&save), *detail = field(&save);
+        if (!tok || !ok || !title)
             return;
-    }
-    int i = atoi(f[0]);
-    if (i < 0 || i > 3 || atoi(f[4]) != bank)
+        uint32_t token = strtoul(tok, NULL, 10);
+        for (int i = 0; i < 4; i++) {
+            Feedback *f = &D.fb[i];
+            if (f->token != token || f->phase != FB_PENDING)
+                continue;
+            f->phase = *ok == '1' ? FB_OK : FB_ERR;
+            f->since = now;
+            if (f->phase == FB_OK) {
+                copy(D.last_at, sizeof D.last_at, D.clock);
+                copy(D.last_title, sizeof D.last_title, D.tiles[i].title);
+            }
+            copy(f->title, sizeof f->title, title);
+            copy(f->detail, sizeof f->detail, detail ? detail : "");
+            if (f->phase == FB_ERR && detail && *detail)
+                toast(detail, now);
+            dirty = 1;
+        }
         return;
-    Card c = {0};
-    snprintf(c.state, sizeof c.state, "%.8s", f[1]);
-    snprintf(c.label, sizeof c.label, "%.21s", f[2]);
-    snprintf(c.detail, sizeof c.detail, "%.25s", f[3]);
-    c.token = strtoul(f[5], NULL, 10);
-    if (memcmp(&cards[i], &c, sizeof c) || !online)
+    }
+    if (!strcmp(type, "L")) { /* L|ms: last verified switch latency */
+        char *v = field(&save);
+        if (v)
+            D.last_ms = atoi(v);
+        return;
+    }
+    if (!strcmp(type, "F")) { /* F|state|break|total|left|blocks|minutes, from the Mac or a restore */
+        char *f[6];
+        for (int j = 0; j < 6; j++)
+            if (!(f[j] = field(&save)))
+                return;
+        int st = atoi(f[0]), total = atoi(f[2]), left = atoi(f[3]), mins = atoi(f[5]);
+        if (st < F_READY || st > F_DONE || total < 0 || total > 7200 || left < 0 || left > total || mins < 5 ||
+            mins > 120)
+            return;
+        D.f_state = st;
+        D.f_break = atoi(f[1]) != 0;
+        D.f_total = total;
+        D.f_left = left;
+        D.f_blocks = atoi(f[4]);
+        D.f_minutes = mins;
+        if (st == F_RUNNING)
+            deadline = now + (uint32_t)left * 1000;
+        focus_end_text();
         dirty = 1;
-    cards[i] = c;
-    heartbeat = HAL_GetTick();
-    online = 1;
-    char msg[40];
-    snprintf(msg, sizeof msg, "ACK %d %lu\n", i, (unsigned long)c.token);
-    send_line(msg);
+        focus_report();
+        return;
+    }
+    if (!strcmp(type, "C")) { /* C|minutes|saver|scene|motion|revision */
+        char *a = field(&save), *b = field(&save), *sc = field(&save), *mo = field(&save), *rev = field(&save);
+        if (!a || !b || !sc || !mo || !rev || strlen(rev) > 40)
+            return;
+        int minutes = atoi(a), seconds = atoi(b), scene = atoi(sc);
+        if (minutes < 5 || minutes > 120 || seconds < 0 || seconds > 3600 || scene < 0 || scene >= AMB_SCENES)
+            return;
+        preferred_minutes = minutes;
+        if (D.f_state == F_READY && D.f_minutes != minutes)
+            D.f_minutes = minutes;
+        saver_seconds = seconds;
+        D.scene = scene;
+        D.reduce_motion = *mo == '1';
+        char reply[64];
+        snprintf(reply, sizeof reply, "CONFIG %s\n", rev);
+        send_line(reply);
+        dirty = 1;
+        return;
+    }
+    if (!strcmp(type, "G")) { /* G|page */
+        char *v = field(&save);
+        if (v && *v >= '0' && *v < '0' + PAGE_COUNT) {
+            go(*v - '0', now);
+            last_input = now;
+        }
+        return;
+    }
+    if (!strcmp(type, "FREEZE")) {
+        char *v = field(&save);
+        int ms = v ? atoi(v) : 0;
+        freeze_until = now + (uint32_t)(ms < 0 ? 0 : ms > 20000 ? 20000 : ms);
+        if (D.online && ms > 0)
+            heartbeat = freeze_until; /* the host is busy reading, not gone */
+        return;
+    }
+    if (!strcmp(type, "SIM")) {
+        char *f[5];
+        for (int j = 0; j < 5; j++)
+            if (!(f[j] = field(&save)))
+                return;
+        sim_x0 = atoi(f[0]);
+        sim_y0 = atoi(f[1]);
+        sim_x1 = atoi(f[2]);
+        sim_y1 = atoi(f[3]);
+        sim_ms = atoi(f[4]);
+        sim_start = now;
+        sim_active = 1;
+        return;
+    }
 }
+
+static int animating(uint32_t now) {
+    if (D.trans)
+        return 1;
+    if (D.page == PAGE_AMBIENT)
+        return 1;
+    if (D.pressed == 21 && (D.f_state == F_RUNNING || D.f_state == F_PAUSED))
+        return 1;
+    if (D.page == PAGE_START || D.page == PAGE_SESSIONS) {
+        for (int i = 0; i < 4; i++) {
+            if (D.fb[i].phase == FB_PENDING)
+                return 1;
+            if (D.fb[i].phase != FB_NONE && now - D.fb[i].since < 6200)
+                return 1; /* to clear the feedback on time */
+            if (!strcmp(D.tiles[i].state, "WORK") && D.online && !D.reduce_motion)
+                return 1;
+        }
+        if (D.toast[0] && (int32_t)(D.toast_until - now) > -100)
+            return 1;
+    }
+    if (D.page == PAGE_FOCUS && D.f_state == F_RUNNING)
+        return 1;
+    if (D.page == PAGE_FOCUS)
+        for (int i = 0; i < 4; i++)
+            if (D.fb[i].phase != FB_NONE && now - D.fb[i].since < 6200)
+                return 1;
+    return 0;
+}
+
+static void tick(uint32_t now) {
+    sim_tick(now);
+    if (D.online && now - heartbeat > 8000) {
+        D.online = 0;
+        for (int i = 0; i < 4; i++)
+            if (D.fb[i].phase == FB_PENDING)
+                D.fb[i] = (Feedback){D.fb[i].token, now, FB_OFFLINE, "Mac nicht verbunden", ""};
+        dirty = 1;
+    }
+    for (int i = 0; i < 4; i++)
+        if (D.fb[i].phase == FB_PENDING && now - D.fb[i].since > 30000) {
+            D.fb[i].phase = FB_ERR;
+            D.fb[i].since = now;
+            strcpy(D.fb[i].title, "Keine Antwort");
+            toast("Mac antwortet nicht · Disco Desk am Mac öffnen", now);
+            dirty = 1;
+        }
+    focus_tick(now);
+    /* hold to finish: one second, visible as a filling bar */
+    if (D.pressed == 21 && t_held && (D.f_state == F_RUNNING || D.f_state == F_PAUSED)) {
+        int h = (int)(now - press_time);
+        D.f_hold = h > 1000 ? 1000 : h;
+        if (h >= 1000) {
+            int was_break = D.f_break;
+            focus_finish();
+            if (was_break)
+                end_break();
+            else
+                focus_start(now, 1);
+            D.pressed = -1;
+        }
+    }
+    if (D.page != PAGE_AMBIENT && saver_seconds && now - last_input >= (uint32_t)saver_seconds * 1000 &&
+        !(D.page == PAGE_FOCUS && D.f_state == F_DONE)) {
+        go(PAGE_AMBIENT, now);
+    }
+    if (touch_ok && !sim_active && now - last_poll >= 10) {
+        last_poll = now;
+        poll_touch(now);
+    }
+    /* ambient and transitions at ~33 fps, other motion at 25 fps, static pages only on change */
+    uint32_t interval = D.trans || D.page == PAGE_AMBIENT ? 30 : 40;
+    if ((int32_t)(freeze_until - now) <= 0 && !(LTDC->SRCR & LTDC_SRCR_VBR) && (dirty || (animating(now) && now - last_frame >= interval))) {
+        last_frame = now;
+        present(now);
+    }
+}
+
+static void deck_init(void) {
+    memset(&D, 0, sizeof D);
+    D.pressed = -1;
+    D.scene = 3;
+    D.f_minutes = preferred_minutes;
+    D.session_pages = 1;
+    strcpy(D.clock, "--:--");
+    for (int i = 0; i < 4; i++) {
+        strcpy(D.tiles[i].state, "IDLE");
+        strcpy(D.tiles[i].title, "…");
+        D.tiles[i].hue = 255;
+        D.tiles[i].icon = ICON_APP;
+    }
+    last_input = HAL_GetTick();
+}
+
+/* SDRAM defaults to device memory: uncached and strictly ordered. The frame buffers become normal
+   write-through memory, so drawing reads hit the cache while the LTDC and the ST-LINK mailbox
+   above them (outside this region) still see every write. */
+static void mpu_init(void) {
+    MPU_Region_InitTypeDef r = {0};
+    HAL_MPU_Disable();
+    r.Enable = MPU_REGION_ENABLE;
+    r.Number = MPU_REGION_NUMBER0;
+    r.BaseAddress = 0xC0000000u;
+    r.Size = MPU_REGION_SIZE_2MB;
+    r.AccessPermission = MPU_REGION_FULL_ACCESS;
+    r.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
+    r.IsCacheable = MPU_ACCESS_CACHEABLE;
+    r.IsShareable = MPU_ACCESS_NOT_SHAREABLE;
+    r.TypeExtField = MPU_TEX_LEVEL0;
+    r.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
+    HAL_MPU_ConfigRegion(&r);
+    HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
+}
+
 int main(void) {
+    mpu_init();
     SCB_EnableICache();
+    SCB_EnableDCache();
     HAL_Init();
     clock_init();
     HAL_DBGMCU_EnableDBGSleepMode();
@@ -368,11 +744,12 @@ int main(void) {
     LINK->magic = LINK_MAGIC;
     link_ready = 1;
     touch_ok = BSP_TS_Init(480, 272) == TS_OK;
-    for (int i = 0; i < CARDS; i++)
-        snprintf(cards[i].label, sizeof cards[i].label, "%s", names[i]);
-    last_input = HAL_GetTick();
-    present();
-    send_line("HELLO DISCO-2\n");
+    deck_init();
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    present(HAL_GetTick());
+    send_line("HELLO DISCO-3\n");
     char line[120];
     size_t n = 0;
     int dropping = 0;
@@ -407,57 +784,12 @@ int main(void) {
                 }
                 n = 0;
                 dropping = 0;
-            } else if (c >= 32 && c < 127 && n < sizeof(line) - 1)
+            } else if (c >= 32 && c != 127 && n < sizeof(line) - 1)
                 line[n++] = c;
             else if (c != '\r')
                 dropping = 1;
         }
-        uint32_t now = HAL_GetTick();
-        if (online && now - heartbeat > 15000) {
-            online = 0;
-            strcpy(clock_text, "--:--");
-            cpu_pct = -1;
-            dirty = 1;
-        }
-        if (timer_running) {
-            int32_t ms = (int32_t)(deadline - now);
-            int left = ms <= 0 ? 0 : (ms + 999) / 1000;
-            if (left != timer_left) {
-                timer_left = left;
-                if (page == 1)
-                    dirty = 1;
-            }
-            if (!left) {
-                timer_running = 0;
-                focus_done = 1;
-                if (break_mode) {
-                    break_mode = 0;
-                    timer_minutes = preferred_minutes;
-                    timer_left = timer_minutes * 60;
-                    focus_done = 0;
-                }
-                page = 1;
-                last_input = now;
-                send_line("FOCUS DONE\n");
-                dirty = 1;
-            }
-        }
-        if (page != 3 && !(timer_running && page == 1) && saver_seconds &&
-            now - last_input >= (uint32_t)saver_seconds * 1000) {
-            before_sleep = page;
-            page = 3;
-            dirty = 1;
-        }
-        if (touch_ok && now - last_poll >= 12) {
-            last_poll = now;
-            poll_touch(now);
-        }
-        if (now - last_frame >= 50 && !(LTDC->SRCR & LTDC_SRCR_VBR) &&
-            (dirty || ((page == 3 || (page == 0 && online)) && anim != now / 100))) {
-            last_frame = now;
-            anim = now / 100;
-            present();
-        }
+        tick(HAL_GetTick());
         __WFI();
     }
 }
