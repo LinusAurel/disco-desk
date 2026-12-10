@@ -115,7 +115,14 @@ private struct BridgeStatus: Decodable {
     }
 }
 
-@main struct DiscoDeskApp: App {
+@main enum Entry {
+    static func main() {
+        if CommandLine.arguments.contains("--agent") { AgentServer().run() }
+        DiscoDeskApp.main()
+    }
+}
+
+struct DiscoDeskApp: App {
     @StateObject private var model=DeskModel()
     var body: some Scene {
         WindowGroup("Disco Desk") {
