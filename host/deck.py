@@ -10,8 +10,10 @@ import json
 import os
 import queue
 import re
+import shutil
 import socket
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -26,6 +28,11 @@ import serial
 from probe_link import ProbeLink
 from pyocd.core.exceptions import Error as ProbeError
 from serial.tools import list_ports
+
+try:
+    import pyphen
+except ImportError:  # optional: without it titles simply are not hyphenated
+    pyphen = None
 
 HOME = Path.home()
 CONFIG = HOME / "Library/Application Support/DiscoDesk"
@@ -51,6 +58,12 @@ DEFAULT_TILES = [
     {"kind": "app", "bundle": BAMBU_APP, "label": "Bambu Studio"},
     {"kind": "app", "bundle": MUSE_APP, "label": "Muse"},
 ]
+SCENES = 10  # 0 Orbit .. 9 Regenglas; the board and the Mac app share this range
+DEFAULT_SCENE = 3
+TITLE_BYTES = 43  # board title buffer is 44 bytes including the terminator
+SHY = "\u00ad"  # soft hyphen: the board shows "-" only where a line breaks
+DND_ON = "Disco Desk Fokus an"
+DND_OFF = "Disco Desk Fokus aus"
 WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 MONTHS = [
     "Januar",
@@ -108,6 +121,42 @@ def short_title(text, limit=48):
     if len(line) > limit:
         line = line[:limit].rsplit(" ", 1)[0] + "…"
     return line
+
+
+@lru_cache(maxsize=1)
+def _hyphenator():
+    return pyphen.Pyphen(lang="de_DE", left=3, right=3) if pyphen else None
+
+
+def hyphenate_word(word, room):
+    """Soft hyphens into one long word, at most `room` bytes' worth, middle breaks first."""
+    h = _hyphenator()
+    if not h or room < len(SHY.encode()):
+        return word
+    points = sorted(h.positions(word), key=lambda p: abs(p - len(word) / 2))
+    points = sorted(points[: room // len(SHY.encode())])
+    out, last = [], 0
+    for p in points:
+        out.append(word[last:p])
+        last = p
+    out.append(word[last:])
+    return SHY.join(out)
+
+
+def board_title(text, limit=TITLE_BYTES):
+    """Title for the board: cut first, then add soft hyphens only into the spare bytes."""
+    text = clean(text, limit)
+    room = limit - len(text.encode())
+    if room < len(SHY.encode()):
+        return text
+    parts, last = [], 0
+    for m in re.finditer(r"[A-Za-zÄÖÜäöüß]{10,}", text):
+        word = hyphenate_word(m.group(), room)
+        room -= len(word.encode()) - len(m.group().encode())
+        parts += [text[last : m.start()], word]
+        last = m.end()
+    parts.append(text[last:])
+    return "".join(parts)
 
 
 def title_state(title, state):
@@ -357,7 +406,7 @@ def ensure_v3():
                 }
         data["tiles"] = tiles
         changed = True
-    for key, value in {"reduceMotion": False, "version": 3}.items():
+    for key, value in {"reduceMotion": False, "focusDnd": True, "version": 3}.items():
         if key not in data:
             data[key] = value
             changed = True
@@ -367,6 +416,113 @@ def ensure_v3():
     if changed:
         write_json(CONFIG / "deck.json", data)
     return data
+
+
+def valid_scene(value, fallback=DEFAULT_SCENE):
+    with suppress(TypeError, ValueError):
+        if 0 <= int(value) < SCENES:
+            return int(value)
+    return fallback
+
+
+class FocusMode:
+    """Switches macOS Do Not Disturb with two Shortcuts, only while the host itself set it.
+
+    Shortcuts runs happen on worker threads (they can take seconds); the serial loop only
+    calls sync() and reads the cheap attributes."""
+
+    def __init__(self, run=subprocess.run, clock=time.monotonic):
+        self.run, self.clock = run, clock
+        self.exe = shutil.which("shortcuts") or "/usr/bin/shortcuts"
+        self.active = False  # true only if this host switched it on
+        self.shortcuts = "unknown"  # ok | missing | unknown (not checked yet)
+        self.last_error = None
+        self.enabled = True
+        self.checked = None
+        self.checking = self.working = False
+        self.retry_at = 0.0
+
+    def report(self):
+        return {
+            "enabled": self.enabled,
+            "shortcuts": self.shortcuts,
+            "active": self.active,
+            "last_error": self.last_error,
+        }
+
+    def refresh(self, every=300):
+        """Re-read the shortcut list now and then, so a freshly made shortcut is noticed."""
+        if self.checking or (
+            self.checked is not None and self.clock() - self.checked < every
+        ):
+            return
+        self.checking = True
+        threading.Thread(target=self.list_shortcuts, daemon=True).start()
+
+    def list_shortcuts(self):
+        try:
+            done = self.run(
+                [self.exe, "list"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                stdin=subprocess.DEVNULL,
+            )
+            names = {
+                unicodedata.normalize("NFC", n.strip())
+                for n in done.stdout.splitlines()
+            }
+            if done.returncode != 0:
+                raise OSError(
+                    done.stderr.strip() or f"shortcuts list exit {done.returncode}"
+                )
+            have = {DND_ON, DND_OFF} <= names
+            self.shortcuts = "ok" if have else "missing"
+            if have and self.last_error and "fehlt" in self.last_error:
+                self.last_error = None
+        except (OSError, subprocess.SubprocessError) as error:
+            self.shortcuts = "missing"
+            self.last_error = f"shortcuts list: {error}"
+        finally:
+            self.checked = self.clock()
+            self.checking = False
+
+    def sync(self, want):
+        """Bring Do Not Disturb in line with `want`; never blocks."""
+        self.refresh(
+            every=20 if self.shortcuts != "ok" and want != self.active else 300
+        )
+        if self.working or want == self.active or self.clock() < self.retry_at:
+            return
+        if self.shortcuts != "ok":
+            if self.shortcuts == "missing":
+                self.last_error = f"Kurzbefehle „{DND_ON}“ und „{DND_OFF}“ fehlen"
+            return
+        self.working = True
+        threading.Thread(target=self.switch, args=(want,), daemon=True).start()
+
+    def switch(self, want):
+        name = DND_ON if want else DND_OFF
+        try:
+            done = self.run(
+                [self.exe, "run", name],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                stdin=subprocess.DEVNULL,
+            )
+            if done.returncode != 0:
+                raise OSError(done.stderr.strip() or f"exit {done.returncode}")
+            self.active, self.last_error = want, None
+        except subprocess.TimeoutExpired:
+            self.last_error, self.retry_at = (
+                f"{name}: Zeitüberschreitung",
+                self.clock() + 30,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            self.last_error, self.retry_at = f"{name}: {error}", self.clock() + 30
+        finally:
+            self.working = False
 
 
 def bambu_recent():
@@ -410,9 +566,15 @@ class Model:
             write_json(SEEN, self.seen)
         # positions stay put: newest start first, never re-sorted by state.
         # Ended sessions follow on the last page, only the few that ended recently.
-        live = sorted((s for s in items if s["state"] != "ENDED"), key=lambda s: -s["started"])
+        live = sorted(
+            (s for s in items if s["state"] != "ENDED"), key=lambda s: -s["started"]
+        )
         ended = sorted(
-            (s for s in items if s["state"] == "ENDED" and time.time() - s["stamp"] < 3 * 3600),
+            (
+                s
+                for s in items
+                if s["state"] == "ENDED" and time.time() - s["stamp"] < 3 * 3600
+            ),
             key=lambda s: -s["stamp"],
         )
         self.sessions = distinguish((live + ended[:4])[:32])
@@ -610,6 +772,9 @@ class Deck:
         self.reply = ""
         self.synced = ""
         self.last_switch = self.state.get("lastSwitch")
+        self.dnd = FocusMode()
+        self.dnd.active = bool(self.state.get("dndActive"))  # survives a host restart
+        self.dnd.refresh()
 
     # persisted host state: focus with absolute end time, last switch
     def load_state(self):
@@ -664,7 +829,7 @@ class Deck:
                     t["state"],
                     str(t["hue"]),
                     str(ICON[t["icon"]]),
-                    clean(t["title"], 43),
+                    board_title(t["title"]),
                     clean(t["meta"], 35),
                 ]
             )
@@ -685,7 +850,7 @@ class Deck:
                     "C",
                     str(int(c.get("focusMinutes", 25))),
                     str(int(c.get("saverSeconds", 120))),
-                    str(int(c.get("scene", 3))),
+                    str(valid_scene(c.get("scene"))),
                     "1" if c.get("reduceMotion") else "0",
                     str(c.get("revision", ""))[:40],
                 ]
@@ -730,6 +895,37 @@ class Deck:
         }
         self.state["focus"] = f
         self.save_state()
+        self.dnd_tick()
+
+    def on_scene(self, parts):
+        """The user changed the ambient scene on the deck: keep deck.json in step, no echo."""
+        scene = valid_scene(parts[1], None)
+        if scene is None:
+            return
+        data = settings() or self.config
+        if data.get("scene") != scene:
+            data["scene"] = scene  # revision stays: the board already runs this scene
+            write_json(CONFIG / "deck.json", data)
+        self.config = data
+        # remember our own write so the config watcher does not push it back to the board
+        with suppress(OSError):
+            self.config_mtime = (CONFIG / "deck.json").stat().st_mtime
+
+    def dnd_wanted(self):
+        f = self.state.get("focus") or {}
+        running = (
+            f.get("state") == 1
+            and not f.get("break")
+            and (f.get("endsAt") or 0) > time.time()
+        )
+        return bool(self.config.get("focusDnd", True)) and running
+
+    def dnd_tick(self):
+        self.dnd.enabled = bool(self.config.get("focusDnd", True))
+        self.dnd.sync(self.dnd_wanted())
+        if self.dnd.active != bool(self.state.get("dndActive")):
+            self.state["dndActive"] = self.dnd.active
+            self.save_state()
 
     def focus_command(self, action):
         f = dict(
@@ -850,11 +1046,13 @@ class Deck:
             "synced": self.synced,
             "focus": self.state.get("focus"),
             "lastSwitch": self.last_switch,
+            "dnd": self.dnd.report(),
             "tiles": [
                 # exactly what the board draws, so the Mac preview matches it
                 {
                     **{k: t[k] for k in ("state", "hue", "icon")},
                     "title": clean(t["title"], 40),
+                    "boardTitle": board_title(t["title"]),  # with soft hyphens, as sent
                     "meta": clean(t["meta"], 40),
                 }
                 for t in getattr(self, "current_tiles", [])
@@ -881,6 +1079,8 @@ class Deck:
             self.push_tiles(force=True)
         elif kind == "FOCUS" and len(parts) >= 7:
             self.on_focus(parts)
+        elif kind == "SCENE" and len(parts) >= 2:
+            self.on_scene(parts)
         elif line.startswith("CONFIG "):
             self.synced = line.split(" ", 1)[1]
         elif line.startswith("HELLO"):
@@ -1029,6 +1229,7 @@ class Deck:
             if now - last_status > 2:
                 last_status = now
                 self.push_status()
+                self.dnd_tick()
             if now - last_refresh > 3:
                 last_refresh = now
                 mtime = (
@@ -1080,6 +1281,7 @@ class Deck:
                 self.commands.get()[1].put(
                     {"ok": False, "error": "Board nicht verbunden"}
                 )
+            self.dnd_tick()
             time.sleep(2)
 
 
