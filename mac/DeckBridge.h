@@ -1,4 +1,5 @@
 #include <stdint.h>
+int deck_preview_page(int logical);
 void deck_preview_reset(void);
 void deck_preview_tile(int i, const char *title, const char *meta, const char *state, int hue, int icon);
 void deck_preview_feedback(int i, int phase, const char *title, uint32_t since);
