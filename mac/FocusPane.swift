@@ -242,7 +242,7 @@ struct DndCard: View {
 
     private func summary(_ dnd: LiveDND?, _ missing: [String]) -> String {
         if !model.dndEnabled { return "Aus. Der Mac bleibt auch im Block laut." }
-        if !missing.isEmpty { return "Fast fertig: zwei Kurzbefehle fehlen noch." }
+        if !missing.isEmpty { return missing.count == 1 ? "Fast fertig: ein Kurzbefehl fehlt noch." : "Fast fertig: zwei Kurzbefehle fehlen noch." }
         if dnd?.active == true { return "Gerade an, bis der Block endet." }
         return "Schaltet mit jedem Block ein und danach aus."
     }
