@@ -5,12 +5,18 @@ typedef struct {
     const unsigned char *adv, *mask;
     int size;
 } Face;
-static const Face faces[] = {{off12, adv12, mask12, 12}, {off16, adv16, mask16, 16}, {off18, adv18, mask18, 18},
-                             {off20, adv20, mask20, 20}, {off24, adv24, mask24, 24}, {off40, adv40, mask40, 40},
-                             {off88, adv88, mask88, 88}};
+static const Face faces[] = {{off13, adv13, mask13, 13}, {off15, adv15, mask15, 15}, {off16, adv16, mask16, 16},
+                             {off18, adv18, mask18, 18}, {off28, adv28, mask28, 28}, {off17, adv17, mask17, 17},
+                             {off46, adv46, mask46, 46}, {off62, adv62, mask62, 62}, {off76, adv76, mask76, 76}};
+/* Sizes 17, 46, 62 and 76 are the wide, light numeral faces; they hold only "0123456789: %h". */
+static int is_num(int h) { return h == 17 || h == 46 || h == 62 || h == 76; }
 static const Face *face(int h) {
-    return &faces[h == 88 ? 6 : h == 40 ? 5 : h == 24 ? 4 : h == 20 ? 3 : h == 18 ? 2 : h == 16 ? 1 : 0];
+    for (unsigned i = 0; i < sizeof faces / sizeof faces[0]; i++)
+        if (faces[i].size == h)
+            return &faces[i];
+    return &faces[1];
 }
+#define SHY 0xffffu /* soft hyphen: invisible unless a line breaks there */
 /* UTF-8 to glyph index. Extras follow ASCII in the order of EXTRAS in tools/make_font.py. */
 static unsigned next_glyph(const char **s) {
     unsigned char c = (unsigned char)*(*s)++;
@@ -23,6 +29,10 @@ static unsigned next_glyph(const char **s) {
             if (tails[i] == tail)
                 return 95 + i;
         return '?' - 32;
+    }
+    if (c == 0xc2 && (unsigned char)**s == 0xad) {
+        (*s)++;
+        return SHY;
     }
     if (c == 0xc2 && (unsigned char)**s == 0xb7) {
         (*s)++;
@@ -37,16 +47,19 @@ static unsigned next_glyph(const char **s) {
         (*s)++;
     return '?' - 32;
 }
-static unsigned digit_glyph(char c) { return c >= '0' && c <= '9' ? (unsigned)(c - '0') : c == ':' ? 10 : 11; }
+static unsigned num_glyph(char c) {
+    return c >= '0' && c <= '9' ? (unsigned)(c - '0') : c == ':' ? 10 : c == '%' ? 12 : c == 'h' ? 13 : 11;
+}
+static int adv_of(const Face *f, unsigned g) { return g == SHY ? 0 : f->adv[g]; }
 static int tw(const char *s, int h) {
     int w = 0;
-    if (h == 88) {
+    if (is_num(h)) {
         while (*s)
-            w += face(h)->adv[digit_glyph(*s++)];
+            w += face(h)->adv[num_glyph(*s++)];
         return w;
     }
     while (*s)
-        w += face(h)->adv[next_glyph(&s)];
+        w += adv_of(face(h), next_glyph(&s));
     return w;
 }
 static void dot(int x, int y, unsigned c) {
@@ -114,7 +127,9 @@ static void glyph(int x, int y, const Face *f, unsigned g, int w, unsigned color
 static void txt(int x, int y, const char *s, int h, unsigned color) {
     const Face *f = face(h);
     while (*s) {
-        unsigned g = h == 88 ? digit_glyph(*s++) : next_glyph(&s);
+        unsigned g = is_num(h) ? num_glyph(*s++) : next_glyph(&s);
+        if (g == SHY)
+            continue;
         int w = f->adv[g];
         glyph(x, y, f, g, w, color);
         x += w;
@@ -123,16 +138,16 @@ static void txt(int x, int y, const char *s, int h, unsigned color) {
 /* Tabular digits: every digit takes the width of '0' so a running clock does not jitter. */
 static int tab_width(const char *s, int h) {
     const Face *f = face(h);
-    int cell = f->adv[h == 88 ? 0 : '0' - 32], w = 0;
+    int cell = f->adv[is_num(h) ? 0 : '0' - 32], w = 0;
     for (; *s; s++)
-        w += (*s >= '0' && *s <= '9') ? cell : f->adv[h == 88 ? digit_glyph(*s) : (unsigned)(*s - 32)];
+        w += (*s >= '0' && *s <= '9') ? cell : f->adv[is_num(h) ? num_glyph(*s) : (unsigned)(*s - 32)];
     return w;
 }
 static void txt_tab(int x, int y, const char *s, int h, unsigned color) {
     const Face *f = face(h);
-    int cell = f->adv[h == 88 ? 0 : '0' - 32];
+    int cell = f->adv[is_num(h) ? 0 : '0' - 32];
     for (; *s; s++) {
-        unsigned g = h == 88 ? digit_glyph(*s) : (unsigned)(*s - 32);
+        unsigned g = is_num(h) ? num_glyph(*s) : (unsigned)(*s - 32);
         int w = f->adv[g];
         if (*s >= '0' && *s <= '9') {
             glyph(x + (cell - w) / 2, y, f, g, w, color);
@@ -165,7 +180,7 @@ static void fit_keep(int x, int y, const char *s, int h, unsigned c, int width, 
     const char *p = s;
     while (*p && n < 80 && p < s + (keep > 0 ? keep : len)) {
         const char *start = p;
-        int a = face(h)->adv[next_glyph(&p)];
+        int a = adv_of(face(h), next_glyph(&p));
         if (w + a > width)
             break;
         w += a;
