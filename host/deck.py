@@ -1249,6 +1249,7 @@ class Deck:
             "METRICS",
             "C",
             "MSG",
+            "DISPLAY",
         }:
             self.reply = ""
             self.send(cmd["line"])
