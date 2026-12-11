@@ -18,7 +18,7 @@ POLL_SECONDS = 1.5
 COVER_SIZE = 200  # pixels per side on the deck
 ART_BASE = 0xC0300000  # two cover slots in SDRAM above the mailbox
 ART_SLOT_BYTES = 0x20000
-COMMANDS = {"toggle", "next", "prev", "play", "show"}
+COMMANDS = {"toggle", "next", "prev", "show"}
 STATES = {"playing": "PLAY", "paused": "PAUSE", "stopped": "STOP", "closed": "OFF", "missing": "OFF"}
 
 

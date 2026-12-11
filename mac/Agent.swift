@@ -140,7 +140,7 @@ private func fourCC(_ s: String) -> UInt32 { s.utf8.reduce(0) { $0 << 8 | UInt32
 /// The Spotify client on this Mac, read and steered over its AppleScript dictionary.
 enum Spotify {
     static let bundle = "com.spotify.client"
-    static let commands = ["toggle": "playpause", "next": "next track", "prev": "previous track", "play": "play"]
+    static let commands = ["toggle": "playpause", "next": "next track", "prev": "previous track"]
 
     // Fields joined by tab; position in ms as an integer so the locale's decimal comma never matters.
     static let nowScript = """
@@ -156,13 +156,17 @@ enum Spotify {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty
     }
 
-    /// now: the playing track; toggle, next, prev: player commands; play also starts Spotify. show (a tap on the cover) goes through app().
+    /// now: the playing track; toggle, next, prev: player commands; show: Spotify to the front with a window.
     static func handle(_ command: String) -> ActivationResult {
         // without the app, compiling a tell block would ask where Spotify is
         if NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) == nil {
             return ActivationResult(ok: false, code: "missing", title: "Spotify fehlt", detail: "", media: ["state": "missing"])
         }
-        if command != "play" && !running {
+        if command == "show" { // a tap on the cover: brings back a minimized or closed window, starts Spotify if need be
+            let (_, status) = Terminal.run(Terminal.reopenScript, [bundle])
+            return status == 0 ? ActivationResult(ok: true, code: "ok", title: command, detail: "") : failure(status)
+        }
+        if !running {
             return ActivationResult(ok: true, code: "ok", title: "closed", detail: "", media: ["state": "closed"])
         }
         if let verb = commands[command] {
@@ -333,7 +337,7 @@ final class Activator {
         case "url": result = url(request.target, expect: request.expect, start: start)
         case "shortcut": result = shortcut(request.target)
         case "probe": result = probe()
-        case "media": result = request.target == "show" ? app(Spotify.bundle, project: nil, start: Date()) : Spotify.handle(request.target)
+        case "media": result = Spotify.handle(request.target)
         case "permissions":
             Permissions.promptAccessibility()
             _ = Permissions.terminalAutomation(prompt: true)
