@@ -548,9 +548,16 @@ static void b_focus_break(void) {
             if (D.pressed == ID_WAITING + k)
                 b_pressed(x, y, w, h, B_R);
             int phase = b_phase(ti);
-            if (phase == FB_NONE || phase == FB_OK)
-                b_lamp(x + w - 18, y + 20, phase == FB_OK ? bp->gr : bp->sig);
-            ui_wrap(x + 14, y + 26 - b_asc(16), D.tiles[ti].title, 16, bp->ink, w - 44, 19);
+            unsigned lamp = phase == FB_OK ? bp->gr : phase == FB_NONE ? bp->sig : 0;
+            int ix = x + w - B_ICON_IN - ICON_PX, iy = y + B_ICON_IN; /* as on the tiles */
+            int has_icon = icon_draw(ix, iy, D.tiles[ti].icon, 0);
+            if (has_icon && lamp)
+                b_badge((ix + ICON_PX) * 16 - 24, (iy + ICON_PX) * 16 - 24, D.pressed == ID_WAITING + k ? bp->press : bp->key,
+                        lamp);
+            else if (lamp)
+                b_lamp(x + w - 18, y + 20, lamp);
+            int title_w = has_icon ? w - 14 - B_ICON_IN - ICON_PX - 8 : w - 44;
+            ui_wrap(x + 14, y + 26 - b_asc(16), D.tiles[ti].title, 16, bp->ink, title_w, 19);
             if (!b_feedback(ti, x + 14, y + h - 14, w - 28)) {
                 b_text(x + 14, y + h - 14, "hat gewartet", 13, bp->grey);
                 b_text_r(x + w - 14, y + h - 14, "holen", 14, bp->ink);
