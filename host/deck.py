@@ -53,6 +53,8 @@ CODEX_APP = "com.openai.codex"
 MUSE_APP = "com.meta.endo"
 BAMBU_APP = "com.bambulab.bambu-studio"
 SHORTCUTS_APP = "com.apple.shortcuts"
+# the ST-LINK on the board also shows a USB drive; unplugging it mounted makes Finder warn
+PROBE_DRIVE = Path("/Volumes/DIS_F746NG")
 ICON_PX = 26  # firmware/src/deck.h
 ICON_CHUNK = 72  # bytes per I line, firmware/src/icons.inc
 PRIORITY = {"WAIT": 3, "WORK": 2, "DONE": 1, "IDLE": 0, "ENDED": -1}
@@ -1574,6 +1576,7 @@ class Deck:
 
     def run(self):
         threading.Thread(target=self.serve_control, daemon=True).start()
+        threading.Thread(target=hide_probe_drive, daemon=True).start()
         last_error = None
         while True:
             self.link = open_link()
@@ -1608,6 +1611,15 @@ class Deck:
                 self.commands.get()[1].put({"ok": False, "error": "Deck getrennt"})
             self.dnd_tick()
             time.sleep(2)
+
+
+def hide_probe_drive():
+    while True:
+        if os.path.ismount(PROBE_DRIVE):
+            subprocess.run(
+                ["diskutil", "unmount", str(PROBE_DRIVE)], capture_output=True, check=False
+            )
+        time.sleep(3)
 
 
 def main():
