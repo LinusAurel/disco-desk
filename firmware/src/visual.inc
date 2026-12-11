@@ -28,13 +28,14 @@
 #define DOTS_Y 250 /* the strip below the grid holds the page dots */
 
 /* touch ids */
-#define ID_DOT 10      /* 10..13 */
+#define ID_DOT 10      /* 10..14 */
 #define ID_PAUSE 20    /* pause or resume */
 #define ID_FINISH 21   /* hold to finish */
 #define ID_NEXT 22     /* next block from the break */
 #define ID_ENDBREAK 23
 #define ID_LENGTH 40   /* 40..43 */
 #define ID_WAITING 50  /* 50..51, a waiting session shown in the break */
+#define ID_MEDIA 60    /* 60 previous, 61 play or pause, 62 next, 63 open Spotify and play */
 
 static const unsigned hues[DECK_HUES] = {0x7FB8FFu, 0x5ED6B0u, 0xC9A0FFu, 0xFF9E7Au,
                                          0xE8D36Au, 0x7FDCEBu, 0xF28DB2u, 0xA8C97Au};
@@ -793,13 +794,18 @@ static void ambient_paint(void) {
 }
 
 /* ---- touch targets: the layout above is the only place they are defined ---- */
+/* Nachtglas shows the music page in Braun's night palette (braun.inc, below) */
+static int braun_hit(int x, int y);
+static void braun_paint_page(int page);
 static int glass_hit(int x, int y) {
     if (D.page == PAGE_AMBIENT)
         return -1;
+    if (D.page == PAGE_MUSIC)
+        return braun_hit(x, y);
     int break_shown = D.page == PAGE_FOCUS && D.f_break && D.f_state == F_RUNNING;
     int run_shown = D.page == PAGE_FOCUS && ui_focus_active() && !break_shown;
     if (y >= DOTS_Y && !run_shown)
-        return ID_DOT + (x / 120 > 3 ? 3 : x / 120);
+        return ID_DOT + (x * PAGE_COUNT / W);
     if (D.page == PAGE_START || D.page == PAGE_SESSIONS) {
         if (y < TILE_Y0 - GAP / 2)
             return -1;
@@ -837,6 +843,13 @@ static int glass_hit(int x, int y) {
 static void glass_paint_page(int page) {
     if (page == PAGE_AMBIENT) {
         ambient_paint();
+        return;
+    }
+    if (page == PAGE_MUSIC) {
+        int night = D.night;
+        D.night = 1;
+        braun_paint_page(page);
+        D.night = night;
         return;
     }
     if (page == PAGE_FOCUS)

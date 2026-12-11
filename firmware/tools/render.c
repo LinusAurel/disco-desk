@@ -60,6 +60,48 @@ static void tile(int i, const char *title, const char *meta, const char *state, 
     t->keep = (uint8_t)keep;
     t->token = (uint32_t)(i + 1);
 }
+/* Album cover: DECK_COVER (M_COVER square RGB565, as host/spotify.py makes it) when set, otherwise a
+   drawn stand-in: night sky, a low sun, two ridges and an orange horizon. */
+static uint16_t cover_px[M_COVER * M_COVER];
+static uint16_t rgb565(unsigned c) { return (uint16_t)((c >> 19 & 31) << 11 | (c >> 10 & 63) << 5 | (c >> 3 & 31)); }
+static void load_cover(void) {
+    const char *path = getenv("DECK_COVER");
+    FILE *f = path ? fopen(path, "rb") : 0;
+    if (f && fread(cover_px, 1, sizeof cover_px, f) == sizeof cover_px) {
+        fclose(f);
+        return;
+    }
+    if (f)
+        fclose(f);
+    for (int y = 0; y < M_COVER; y++)
+        for (int x = 0; x < M_COVER; x++) {
+            int dx = x - 136, dy = y - 68;
+            unsigned c = y < 116 ? 0x1F3A5Fu : 0x0F1E33u;
+            if (dx * dx + dy * dy < 44 * 44)
+                c = 0xE9B53Au;
+            int ridge = x < 60 ? 140 - x * 36 / 60 : x < 110 ? 104 + (x - 60) * 28 / 50 : x < 160 ? 132 - (x - 110) * 36 / 50 : 96 + (x - 160) * 24 / 40;
+            if (y > ridge)
+                c = 0x2C5C8Au;
+            if (y >= 166 && y < 170)
+                c = 0xE8692Cu;
+            if (y >= 170)
+                c = 0x0F1E33u;
+            cover_px[y * M_COVER + x] = rgb565(c);
+        }
+}
+static void music(int state, int cover) {
+    D.page = PAGE_MUSIC;
+    D.m_state = state;
+    D.m_dur = 188000;
+    D.m_pos = 161000;
+    D.m_at = D.ms;
+    D.m_art = cover ? 1 : 0;
+    snprintf(D.m_title, sizeof D.m_title, "Lichtlinie über der Stadt");
+    snprintf(D.m_artist, sizeof D.m_artist, "Kassel Kollektiv");
+    snprintf(D.m_album, sizeof D.m_album, "Nachtglas");
+    if (cover)
+        music_cover(cover_px, 1);
+}
 static void base(void) {
     memset(&D, 0, sizeof D);
     D.online = 1;
@@ -192,14 +234,36 @@ static void braun(const char *dir, int night) {
     SAVE("18-clock-hands-offline");
     D.face = 1;
     SAVE("19-clock-digits-offline");
+    base();
+    music(M_PLAY, 1);
+    SAVE("20-music-playing");
+    D.pressed = ID_MEDIA + 1;
+    SAVE("21-music-pressed");
+    base();
+    music(M_PAUSE, 1);
+    SAVE("22-music-paused");
+    base();
+    music(M_PLAY, 0);
+    snprintf(D.m_title, sizeof D.m_title, "VOGUE (feat. Tame Impala & FKA Twigs) Extended Club Version");
+    D.m_dur = 612000;
+    SAVE("23-music-no-cover-long");
+    base();
+    music(M_OFF, 0);
+    SAVE("24-music-closed");
+    D.online = 0;
+    SAVE("25-music-offline");
 #undef SAVE
     look_theme = THEME_GLASS;
     look_night = 0;
 }
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : ".";
+    load_cover();
     braun(dir, 0);
     braun(dir, 1);
+    base();
+    music(M_PLAY, 1);
+    save(dir, "19-music");
     base();
     save(dir, "01-start");
     base();

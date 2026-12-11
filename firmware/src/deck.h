@@ -3,12 +3,14 @@
 #define DECK_H
 #include <stdint.h>
 
-enum { PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_AMBIENT, PAGE_COUNT };
+enum { PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_MUSIC, PAGE_AMBIENT, PAGE_COUNT };
 enum { FB_NONE, FB_PENDING, FB_OK, FB_ERR, FB_OFFLINE };
 enum { F_READY, F_RUNNING, F_PAUSED, F_DONE };
 enum { THEME_GLASS, THEME_BRAUN, THEME_COUNT };
 #define BRAUN_FACES 2 /* clock faces of the Braun theme: 0 hands, 1 digits */
 #define ICON_PX 26 /* app icons on the tiles, square */
+enum { M_OFF, M_STOP, M_PAUSE, M_PLAY }; /* Spotify: closed, nothing loaded, paused, playing */
+#define M_COVER 200 /* album cover on the music page, square, RGB565 */
 
 typedef struct {
     char title[44]; /* UTF-8 */
@@ -43,6 +45,13 @@ typedef struct {
     /* animation: ms clock, transition start and kind (0 none, 1 to ambient, 2 wake) */
     uint32_t ms, trans_start;
     int trans, trans_from;
+    /* music page: the position counts on from m_at (a D.ms value) while playing */
+    int m_state, m_dur, m_pos, m_art; /* M_*, ms, ms, id of the cover this track wants (0 none) */
+    uint32_t m_at;
+    char m_title[48], m_artist[36], m_album[36];
+    const volatile uint16_t *m_cover; /* M_COVER square, or 0 */
+    int m_cover_id;                   /* id of the pixels in m_cover */
+    unsigned m_tint[2];               /* two colours of the cover for its glow */
 } Deck;
 
 #define DECK_HUES 8

@@ -89,6 +89,10 @@ static uint32_t freeze_until; /* holds the displayed frame still while the host 
    both end below the ST-LINK mailbox at 0xc0200000 */
 #define UI_BACKDROP ((uint32_t *)(LCD_FB_START_ADDRESS + 2 * FRAME_BYTES))
 #define UI_LAYER ((uint32_t *)(LCD_FB_START_ADDRESS + 3 * FRAME_BYTES))
+/* Album covers: the host writes RGB565 pixels over the probe into one of two slots above the
+   mailbox (uncached device memory), then announces them with ART|slot|id|w|h|crc32. */
+#define ART_BASE 0xc0300000u
+#define ART_SLOT_BYTES 0x20000u
 #include "visual.inc"
 
 /* paint cost and frame pacing, read with METRICS */
@@ -294,6 +298,29 @@ static void set_face(int face) {
     send_line(msg);
 }
 
+/* Music keys: the host steers Spotify; play or pause shows at once and the next M line confirms it. */
+static void press_media(int k, uint32_t now) {
+    static const char *const names[4] = {"prev", "toggle", "next", "play"};
+    char msg[24];
+    snprintf(msg, sizeof msg, "MEDIA|%s\n", names[k]);
+    send_line(msg);
+    if (k == 1 && (D.m_state == M_PLAY || D.m_state == M_PAUSE)) {
+        int pos = D.m_pos + (D.m_state == M_PLAY ? (int)(now - D.m_at) : 0);
+        D.m_pos = pos > D.m_dur ? D.m_dur : pos;
+        D.m_at = now;
+        D.m_state = D.m_state == M_PLAY ? M_PAUSE : M_PLAY;
+    }
+    dirty = 1;
+}
+static uint32_t crc32(const volatile uint8_t *p, uint32_t n) {
+    uint32_t c = 0xffffffffu;
+    while (n--) {
+        c ^= *p++;
+        for (int k = 0; k < 8; k++)
+            c = c >> 1 ^ (0xedb88320u & -(c & 1));
+    }
+    return ~c;
+}
 static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
     int dx = ex - sx, dy = ey - sy;
     if (abs(dx) > 50 && abs(dx) > abs(dy) * 2) {
@@ -311,6 +338,8 @@ static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
         return; /* finger slid off: no action */
     if (id >= ID_DOT && id < ID_DOT + PAGE_COUNT)
         go(id - ID_DOT, now);
+    else if (id >= ID_MEDIA && id < ID_MEDIA + 4)
+        press_media(id - ID_MEDIA, now);
     else if (id < 4)
         tap_tile(id, now);
     else if (id == ID_WAITING || id == ID_WAITING + 1)
@@ -671,6 +700,47 @@ static void process(char *line) {
         }
         return;
     }
+    if (!strcmp(type, "M")) { /* M|state|duration_ms|cover_id|position_ms */
+        char *st = field(&save), *du = field(&save), *ar = field(&save), *po = field(&save);
+        if (!st || !du || !ar || !po)
+            return;
+        int state = !strcmp(st, "PLAY") ? M_PLAY : !strcmp(st, "PAUSE") ? M_PAUSE : !strcmp(st, "STOP") ? M_STOP : M_OFF;
+        long dur = atol(du), pos = atol(po);
+        if (dur < 0 || dur > 24L * 3600 * 1000 || pos < 0)
+            return;
+        D.m_state = state;
+        D.m_dur = (int)dur;
+        D.m_pos = (int)(pos > dur ? dur : pos);
+        D.m_at = now;
+        D.m_art = atoi(ar);
+        dirty = 1;
+        return;
+    }
+    if (!strcmp(type, "MT")) { /* MT|title|artist|album */
+        char *t = field(&save), *a = field(&save), *al = field(&save);
+        if (!t || !a || !al)
+            return;
+        copy(D.m_title, sizeof D.m_title, t);
+        copy(D.m_artist, sizeof D.m_artist, a);
+        copy(D.m_album, sizeof D.m_album, al);
+        dirty = 1;
+        return;
+    }
+    if (!strcmp(type, "ART")) { /* ART|slot|id|w|h|crc32: a cover is in SDRAM */
+        char *f[5];
+        for (int j = 0; j < 5; j++)
+            if (!(f[j] = field(&save)))
+                return;
+        int slot = atoi(f[0]), id = atoi(f[1]);
+        if ((slot != 0 && slot != 1) || id <= 0 || atoi(f[2]) != M_COVER || atoi(f[3]) != M_COVER)
+            return;
+        const volatile uint8_t *px = (const volatile uint8_t *)(ART_BASE + (uint32_t)slot * ART_SLOT_BYTES);
+        if (crc32(px, M_COVER * M_COVER * 2) != strtoul(f[4], NULL, 10))
+            return; /* torn or stale: keep the placeholder, the host sends it again */
+        music_cover((const volatile uint16_t *)px, id);
+        dirty = 1;
+        return;
+    }
     if (!strcmp(type, "G")) { /* G|page */
         char *v = field(&save);
         if (v && *v >= '0' && *v < '0' + PAGE_COUNT && !deck_locked) {
@@ -728,6 +798,8 @@ static int animating(uint32_t now) {
     }
     if (D.page == PAGE_FOCUS && D.f_state == F_RUNNING)
         return 1;
+    if (D.page == PAGE_MUSIC && D.m_state == M_PLAY)
+        return 1;
     if (D.page == PAGE_FOCUS)
         for (int i = 0; i < 4; i++)
             if (D.fb[i].phase != FB_NONE && now - D.fb[i].since < 6200)
@@ -767,8 +839,9 @@ static void tick(uint32_t now) {
             D.pressed = -1;
         }
     }
+    /* the clock takes over after a while, except from a finished block or from music that plays */
     if (D.page != PAGE_AMBIENT && saver_seconds && now - last_input >= (uint32_t)saver_seconds * 1000 &&
-        !(D.page == PAGE_FOCUS && D.f_state == F_DONE)) {
+        !(D.page == PAGE_FOCUS && D.f_state == F_DONE) && !(D.page == PAGE_MUSIC && D.m_state == M_PLAY)) {
         go(PAGE_AMBIENT, now);
     }
     if (touch_ok && !sim_active && now - last_poll >= 10) {
@@ -780,6 +853,8 @@ static void tick(uint32_t now) {
     uint32_t interval = D.trans || D.page == PAGE_AMBIENT ? 30 : 40;
     if (!D.trans && D.page == PAGE_AMBIENT && D.theme == THEME_BRAUN && (D.face || D.reduce_motion))
         interval = 200;
+    if (!D.trans && D.page == PAGE_MUSIC && D.reduce_motion)
+        interval = 500; /* only the needle moves */
     if ((int32_t)(freeze_until - now) <= 0 && !(LTDC->SRCR & LTDC_SRCR_VBR) && (dirty || (animating(now) && now - last_frame >= interval))) {
         last_frame = now;
         present(now);

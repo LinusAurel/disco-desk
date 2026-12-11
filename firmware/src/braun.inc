@@ -799,6 +799,248 @@ static void b_clock_page(void) {
         b_clock_hands();
 }
 
+/* ---- music --------------------------------------------------------------- */
+/* Large cover on the left, words, a time scale and three keys on the right. Behind the cover a soft
+   glow in two of its colours drifts slowly while a track plays: the motion the deck draws itself. */
+#define B_CX 16
+#define B_CY 40
+#define B_MX 232 /* right column */
+#define B_MW 232
+#define B_MSCALE_Y 168
+#define B_MKEY_Y 200
+#define B_MKEY_H 40
+#define B_MKEY_SIDE 56
+static int b_music_live(void) { return D.online && (D.m_state == M_PLAY || D.m_state == M_PAUSE); }
+static int b_music_pos(void) {
+    int pos = D.m_pos + (D.m_state == M_PLAY ? (int)(D.ms - D.m_at) : 0);
+    return pos < 0 ? 0 : pos > D.m_dur ? D.m_dur : pos;
+}
+static unsigned b_565(uint16_t v) {
+    unsigned r = v >> 11, g = v >> 5 & 63, b = v & 31;
+    return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
+/* Take a new cover: remember it and pick two colours for the glow, the most colourful block means
+   of a 4 x 4 grid that differ in hue. A grey cover glows in the ground's own grey. */
+static void music_cover(const volatile uint16_t *px, int id) {
+    unsigned mean[16];
+    int sat[16];
+    for (int k = 0; k < 16; k++) {
+        unsigned r = 0, g = 0, b = 0, n = 0;
+        int x0 = (k & 3) * M_COVER / 4, y0 = (k >> 2) * M_COVER / 4;
+        for (int y = y0; y < y0 + M_COVER / 4; y += 5)
+            for (int x = x0; x < x0 + M_COVER / 4; x += 5, n++) {
+                unsigned c = b_565(px[y * M_COVER + x]);
+                r += c >> 16, g += c >> 8 & 255, b += c & 255;
+            }
+        r /= n, g /= n, b /= n;
+        mean[k] = r << 16 | g << 8 | b;
+        int hi = r > g ? (r > b ? r : b) : (g > b ? g : b), lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        sat[k] = (hi - lo) * 2 + hi / 2;
+    }
+    int a = 0, b = -1;
+    for (int k = 1; k < 16; k++)
+        if (sat[k] > sat[a])
+            a = k;
+    for (int k = 0; k < 16; k++) {
+        unsigned p = mean[a], q = mean[k];
+        int d = abs((int)(p >> 16) - (int)(q >> 16)) + abs((int)(p >> 8 & 255) - (int)(q >> 8 & 255)) +
+                abs((int)(p & 255) - (int)(q & 255));
+        if (k != a && d > 90 && (b < 0 || sat[k] > sat[b]))
+            b = k;
+    }
+    D.m_tint[0] = mean[a];
+    D.m_tint[1] = b < 0 ? mix(mean[a], 0xFFFFFFu, 90) : mean[b];
+    D.m_cover = px;
+    D.m_cover_id = id;
+}
+/* A coloured glow around a rounded rectangle, moved by (ox, oy) in 1/16 px; skips what it covers. */
+static void b_glow(int x, int y, int w, int h, int r, int ox, int oy, int sigma16, unsigned c, int a) {
+    int ext = (sigma16 * 3 + abs(ox) + abs(oy) + 15) / 16 + 1, inv = 4096 / sigma16;
+    for (int j = y - ext; j < y + h + ext; j++) {
+        if (j < 0 || j >= H)
+            continue;
+        int inner = j >= y + r && j < y + h - r;
+        for (int i = x - ext; i < x + w + ext; i++) {
+            if (i < 0 || i >= W)
+                continue;
+            if (inner && i == x) {
+                i = x + w - 1;
+                continue;
+            }
+            int al = b_phi(b_sdf(i * 16 + 8 - ox, j * 16 + 8 - oy, x, y, w, h, r) * inv >> 8) * a >> 8;
+            if (al > 0)
+                blend(i, j, c, (unsigned)al);
+        }
+    }
+}
+/* Filled triangle in 1/16 px, 4 x 4 samples a pixel. */
+static void b_tri(int ax, int ay, int bx, int by, int cx, int cy, unsigned c) {
+    int x0 = (ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx)) >> 4;
+    int x1 = (ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx)) >> 4;
+    int y0 = (ay < by ? (ay < cy ? ay : cy) : (by < cy ? by : cy)) >> 4;
+    int y1 = (ay > by ? (ay > cy ? ay : cy) : (by > cy ? by : cy)) >> 4;
+    int area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), s = area < 0 ? -1 : 1;
+    for (int j = y0; j <= y1; j++)
+        for (int i = x0; i <= x1; i++) {
+            int n = 0;
+            for (int sy = 2; sy < 16; sy += 4)
+                for (int sx = 2; sx < 16; sx += 4) {
+                    int px = i * 16 + sx, py = j * 16 + sy;
+                    int e0 = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) * s;
+                    int e1 = ((cx - bx) * (py - by) - (cy - by) * (px - bx)) * s;
+                    int e2 = ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) * s;
+                    n += e0 >= 0 && e1 >= 0 && e2 >= 0;
+                }
+            if (n)
+                blend(i, j, c, (unsigned)(n * 16 > 255 ? 255 : n * 16));
+        }
+}
+/* Player symbols, 16 px, centred on (cx, cy): 0 previous, 1 play, 2 pause, 3 next. */
+static void b_symbol(int kind, int cx, int cy, unsigned c) {
+    int x = cx * 16, y = cy * 16;
+    if (kind == 1) {
+        b_tri(x - 80, y - 104, x - 80, y + 104, x + 96, y, c);
+    } else if (kind == 2) {
+        b_vbar(x - 56, cy - 7, 14, 48, c);
+        b_vbar(x + 56, cy - 7, 14, 48, c);
+    } else {
+        int d = kind == 0 ? -1 : 1;
+        b_vbar(x + d * 88, cy - 7, 14, 32, c);
+        b_tri(x - d * 88, y - 104, x - d * 88, y + 104, x + d * 64, y, c);
+    }
+}
+static int b_mkey_x(int k) { return k == 0 ? B_MX : k == 1 ? B_MX + B_MKEY_SIDE + 8 : B_MX + B_MW - B_MKEY_SIDE; }
+static int b_mkey_w(int k) { return k == 1 ? B_MW - 2 * B_MKEY_SIDE - 16 : B_MKEY_SIDE; }
+#define B_MOPEN_X 140
+#define B_MOPEN_Y 180
+#define B_MOPEN_W 200
+/* Minor ticks every 10, 30 or 60 s, major ones every minute or five. */
+static void b_music_steps(int dur_s, int *minor, int *major) {
+    *minor = dur_s <= 240 ? 10 : dur_s <= 600 ? 30 : 60;
+    *major = dur_s <= 900 ? 60 : 300;
+}
+static void b_build_music(void) {
+    box(0, 0, W, H, bp->bg);
+    if (!b_music_live()) {
+        if (D.online) {
+            b_shadows(B_MOPEN_X, B_MOPEN_Y, B_MOPEN_W, B_MKEY_H, B_MKEY_H / 2, 3, 8);
+            b_pill(B_MOPEN_X, B_MOPEN_Y, B_MOPEN_W, B_MKEY_H);
+        }
+        return;
+    }
+    b_shadows(B_CX, B_CY, M_COVER, M_COVER, 6, 3, 8);
+    int dur = D.m_dur / 1000 > 0 ? D.m_dur / 1000 : 1, minor, major;
+    b_music_steps(dur, &minor, &major);
+    box(B_MX, B_MSCALE_Y, B_MW, 1, bp->rule);
+    for (int s = 0; s <= dur; s += minor) {
+        int x = B_MX + (int)((long)s * B_MW / dur), big = s % major == 0;
+        box(x, B_MSCALE_Y - (big ? 9 : 5), 1, big ? 9 : 5, big ? bp->ink : bp->grey);
+    }
+    for (int k = 0; k < 3; k++) {
+        b_shadows(b_mkey_x(k), B_MKEY_Y, b_mkey_w(k), B_MKEY_H, B_MKEY_H / 2, 3, 8);
+        b_pill(b_mkey_x(k), B_MKEY_Y, b_mkey_w(k), B_MKEY_H);
+    }
+}
+static void b_music_idle(void) {
+    const char *head = !D.online ? "Mac getrennt" : D.m_state == M_STOP ? "Nichts läuft" : "Spotify ist geschlossen";
+    b_text_c(W / 2, 112, head, 18, bp->ink);
+    if (!D.online)
+        return;
+    b_text_c(W / 2, 140, "Ein Tipp öffnet Spotify am Mac und spielt weiter.", 13, bp->grey);
+    if (D.pressed == ID_MEDIA + 3)
+        b_pressed(B_MOPEN_X, B_MOPEN_Y, B_MOPEN_W, B_MKEY_H, B_MKEY_H / 2);
+    int w = tw("Weiter hören", 14), x = B_MOPEN_X + (B_MOPEN_W - w - 24) / 2;
+    b_symbol(1, x + 7, B_MOPEN_Y + 20, bp->ink);
+    b_text(x + 24, B_MOPEN_Y + 26, "Weiter hören", 14, bp->ink);
+}
+static void b_cover(void) {
+    if (!D.m_cover || D.m_cover_id != D.m_art) {
+        rounded(B_CX, B_CY, M_COVER, M_COVER, 6, bp->lo);
+        b_disc((B_CX + M_COVER / 2) * 16, (B_CY + M_COVER / 2) * 16, 40 * 16, bp->rule, 16);
+        b_disc((B_CX + M_COVER / 2) * 16, (B_CY + M_COVER / 2) * 16, 6 * 16, bp->lo, 16);
+        return;
+    }
+    const volatile uint32_t *src = (const volatile uint32_t *)D.m_cover; /* two pixels a read */
+    for (int j = 0; j < M_COVER; j++) {
+        /* the panel is mounted upside down: x runs backwards in memory, as in dot() */
+        uint32_t *p = surface + (H - 1 - (B_CY + j)) * W + W - 1 - B_CX;
+        for (int i = 0; i < M_COVER; i += 2) {
+            uint32_t two = src[(j * M_COVER + i) / 2];
+            p[-i] = 0xff000000u | b_565((uint16_t)two);
+            p[-i - 1] = 0xff000000u | b_565((uint16_t)(two >> 16));
+        }
+        if (j < 6 || j >= M_COVER - 6) /* round the corners against the ground */
+            for (int i = 0; i < 6; i++) {
+                unsigned cv = (unsigned)ui_cover(i, j, M_COVER, M_COVER, 6) * 16;
+                p[-i] = 0xff000000u | mix(bp->bg, p[-i], cv);
+                p[-(M_COVER - 1 - i)] = 0xff000000u | mix(bp->bg, p[-(M_COVER - 1 - i)], cv);
+            }
+    }
+}
+static void b_page_music(void) {
+    int live = b_music_live(), dur_s = D.m_dur / 1000;
+    b_layer(0x5000000 | D.night << 20 | live << 19 | D.online << 18 | (dur_s & 0xffff), b_build_music);
+    b_top("Spotify", 1, D.m_state == M_PLAY && D.online ? bp->gr : bp->off, D.m_state == M_PAUSE ? "pausiert" : 0, 0);
+    if (!live) {
+        b_music_idle();
+        return;
+    }
+    if (D.m_cover && D.m_cover_id == D.m_art) {
+        /* drift on a 12 s loop, the colour on a 31 s one; still when paused or motion is reduced */
+        int moving = D.m_state == M_PLAY && ui_motion();
+        int t = moving ? (int)(D.ms % 12000u) * 4096 / 12000 : 0, u = moving ? (int)(D.ms % 31000u) * 4096 / 31000 : 0;
+        int ox = b_sin(t) * 96 / 255, oy = b_cos(t * 2) * 64 / 255;
+        unsigned c = mix(D.m_tint[0], D.m_tint[1], (unsigned)(b_sin(u) + 255) / 2);
+        int a = (D.night ? 150 : 110) + (moving ? b_sin(t * 3) * 30 / 255 : 0);
+        b_glow(B_CX, B_CY, M_COVER, M_COVER, 6, ox, 32 + oy, 14 * 16, c, D.m_state == M_PLAY ? a : a * 2 / 3);
+    }
+    b_cover();
+
+    int lines = ui_wrap(B_MX, B_CY + 4, D.m_title, 18, bp->ink, B_MW, 22);
+    int base = B_CY + 4 + lines * 22 + 16;
+    b_fit(B_MX, base, D.m_artist, 15, bp->ink, B_MW);
+    if (D.m_album[0] && lines < 3)
+        b_fit(B_MX, base + 19, D.m_album, 13, bp->grey, B_MW);
+
+    int pos = b_music_pos(), dur = D.m_dur > 0 ? D.m_dur : 1;
+    int x16 = B_MX * 16 + (int)((long long)pos * B_MW * 16 / dur);
+    if ((x16 >> 4) > B_MX)
+        box(B_MX, B_MSCALE_Y - 1, (x16 >> 4) - B_MX, 3, bp->ink);
+    b_vbar(x16, B_MSCALE_Y - 12, 17, 32, D.m_state == M_PLAY ? bp->sig : bp->grey);
+    char t[12];
+    ui_mmss(t, sizeof t, pos / 1000);
+    b_text(B_MX, B_MSCALE_Y + 8 + b_asc(17), t, 17, bp->grey);
+    ui_mmss(t, sizeof t, D.m_dur / 1000);
+    b_text_r(B_MX + B_MW, B_MSCALE_Y + 8 + b_asc(17), t, 17, bp->grey);
+
+    for (int k = 0; k < 3; k++) {
+        int x = b_mkey_x(k), w = b_mkey_w(k), cy = B_MKEY_Y + B_MKEY_H / 2;
+        if (D.pressed == ID_MEDIA + k)
+            b_pressed(x, B_MKEY_Y, w, B_MKEY_H, B_MKEY_H / 2);
+        if (k != 1) {
+            b_symbol(k ? 3 : 0, x + w / 2, cy, bp->ink);
+            continue;
+        }
+        const char *label = D.m_state == M_PLAY ? "Pause" : "Abspielen";
+        int lw = tw(label, 14), lx = x + (w - lw - 22) / 2;
+        b_symbol(D.m_state == M_PLAY ? 2 : 1, lx + 7, cy, bp->ink);
+        b_text(lx + 22, cy + 6, label, 14, bp->ink);
+    }
+}
+static int b_music_hit(int x, int y) {
+    if (!b_music_live())
+        return D.online && x >= B_MOPEN_X - 8 && x < B_MOPEN_X + B_MOPEN_W + 8 && y >= B_MOPEN_Y - 12 &&
+                       y < B_MOPEN_Y + B_MKEY_H + 8
+                   ? ID_MEDIA + 3
+                   : -1;
+    if (y < B_MKEY_Y - 12 || x < B_MX - 8)
+        return -1;
+    for (int k = 0; k < 3; k++)
+        if (x < b_mkey_x(k) + b_mkey_w(k) + 4)
+            return ID_MEDIA + k;
+    return ID_MEDIA + 2;
+}
+
 /* ---- touch targets: the layout above is the only place they are defined ---- */
 static int braun_hit(int x, int y) {
     if (D.page == PAGE_AMBIENT)
@@ -806,7 +1048,9 @@ static int braun_hit(int x, int y) {
     int break_shown = D.page == PAGE_FOCUS && D.f_break && D.f_state == F_RUNNING;
     int run_shown = D.page == PAGE_FOCUS && ui_focus_active() && !break_shown;
     if (y >= B_DOTS_Y - 10 && !run_shown && !break_shown)
-        return ID_DOT + (x / 120 > 3 ? 3 : x / 120);
+        return ID_DOT + (x * PAGE_COUNT / W);
+    if (D.page == PAGE_MUSIC)
+        return b_music_hit(x, y);
     if (D.page == PAGE_START || D.page == PAGE_SESSIONS) {
         if (y < B_TY0 - B_GAP / 2)
             return -1;
@@ -846,6 +1090,8 @@ static void braun_paint_page(int page) {
     }
     if (page == PAGE_FOCUS)
         b_page_focus();
+    else if (page == PAGE_MUSIC)
+        b_page_music();
     else
         b_page_tiles();
     if (!(page == PAGE_FOCUS && (ui_focus_active() || (D.f_break && D.f_state == F_RUNNING))))
