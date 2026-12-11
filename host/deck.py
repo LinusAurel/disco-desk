@@ -862,8 +862,8 @@ def ask_agent(request, timeout=30):
         result = {
             "ok": False,
             "code": "agent",
-            "title": "Disco Desk fehlt",
-            "detail": "Disco Desk am Mac starten",
+            "title": "Helfer antwortet nicht",
+            "detail": "Disco Desk öffnen",
             "ms": 0,
         }
     result["total"] = int((time.monotonic() - started) * 1000)
@@ -1043,6 +1043,22 @@ class Deck:
         self.state["focus"] = f
         self.save_state()
         self.dnd_tick()
+
+    def focus_today(self):
+        """The focus record as the Mac shows it: yesterday's blocks and minutes count as none."""
+        f = self.state.get("focus")
+        if (
+            not f
+            or f.get("day") == dt.date.today().isoformat()
+            or f.get("state") in (1, 2)
+        ):
+            return f
+        return {
+            **f,
+            "blocks": 0,
+            "todayMinutes": 0,
+            "state": 0 if f.get("state") == 3 else f.get("state"),
+        }
 
     def push_lock(self, force=False):
         """The deck locks to the clock while the Mac screen is locked."""
@@ -1227,7 +1243,7 @@ class Deck:
             "bank": self.bank,
             "revision": self.config.get("revision"),
             "synced": self.synced,
-            "focus": self.state.get("focus"),
+            "focus": self.focus_today(),
             "lastSwitch": self.last_switch,
             "dnd": self.dnd.report(),
             "appearance": {
@@ -1426,7 +1442,7 @@ class Deck:
                     try:
                         reply = box.get(timeout=40)
                     except queue.Empty:
-                        reply = {"ok": False, "error": "Board nicht verbunden"}
+                        reply = {"ok": False, "error": "Deck getrennt"}
                 with suppress(OSError):
                     client.sendall(json.dumps(reply).encode() + b"\n")
         except Exception:  # noqa: BLE001 - keep the control thread alive
@@ -1508,9 +1524,7 @@ class Deck:
                     self.write_status()
             # a pulled cable or a sleeping Mac: answer pending commands, try again soon
             while not self.commands.empty():
-                self.commands.get()[1].put(
-                    {"ok": False, "error": "Board nicht verbunden"}
-                )
+                self.commands.get()[1].put({"ok": False, "error": "Deck getrennt"})
             self.dnd_tick()
             time.sleep(2)
 
