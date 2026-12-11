@@ -2,38 +2,64 @@
 
 Ein Tipp auf das Deck holt die App oder die Claude-Code-Sitzung nach vorn, an der du weiterarbeiten willst. Das Display ist für den Keil mit USB an der Rückseite um 180° gedreht eingebaut; Bild und Touch sind passend gedreht.
 
+## Ordner
+
+- `firmware/`: Firmware für das Board, [Protokoll](firmware/PROTOCOL.md), Schrift, Wiederherstellungs-Abbilder.
+- `host/`: Hostdienst `deck.py` und Testwerkzeug `deckctl.py`.
+- `mac/`: Mac-App (SwiftUI), `build.sh`, `install-dev.sh`.
+- `versions/`: Gehäuse-Stände. Aktuell `versions/triangle-v4/` (Variante B2, Druckanleitung [PRINT-B2.md](versions/triangle-v4/PRINT-B2.md)); ältere Stände bleiben zum Vergleich. `variants/` und [mechanical-review.md](mechanical-review.md) sind Studien dazu.
+- Handbuch des Boards: `UM1907-STM32F746G-DISCO.pdf`; erster Bauplan: `disco-tisch-display-bauplan.pdf`.
+
+## Begriffe
+
+App, Deck und Meldungen benutzen dieselben Wörter:
+
+| Begriff | Bedeutung |
+|---|---|
+| Deck | das Board mit Display auf dem Tisch |
+| Hostdienst | `host/deck.py`, verbindet Deck und Mac |
+| Helfer | die Mac-App im Hintergrund (`--agent`), holt Fenster nach vorn |
+| verbunden / getrennt | Zustand der USB-Verbindung, für Deck und Mac gleich |
+| Kachel, Ziel | Feld auf der Startseite und was es öffnet (Sitzung, App, Kurzbefehl, Link) |
+| Block | eine Fokuseinheit; „anhalten“ und „weiter“ unterbrechen ihn |
+| Pause | nur die kurze Erholung nach einem Block |
+| wartet · arbeitet · fertig | Zustand einer Sitzung, in dieser Rangfolge |
+| Einstellungspfade | mit „›“, z. B. „Automation › Terminal“ |
+
+## Teile
+
 Drei Teile arbeiten zusammen:
 
 - **Firmware** (`firmware/`) zeichnet die Oberfläche, zählt den Fokusblock und meldet Tipps.
 - **Hostdienst** (`host/deck.py`, launchd `de.disco-desk.host`) spricht über den ST-LINK mit dem Board, liest Claude- und Codex-Sitzungen und leitet Tipps weiter.
-- **Mac-App** (`~/Applications/Disco Desk.app`) ist der Deck-Editor. Mit `--agent` läuft sie zusätzlich als Hintergrund-Agent (launchd `de.disco-desk.agent`), der Apps und Terminal-Tabs nach vorn holt und erst nach geprüftem Erfolg „ok“ meldet. Nur der Agent braucht die macOS-Berechtigungen „Bedienungshilfen“ und „Automation › Terminal“.
+- **Mac-App** (`~/Applications/Disco Desk.app`) ist der Deck-Editor. Mit `--agent` läuft sie zusätzlich als Hintergrund-Agent (launchd `de.disco-desk.agent`), den Helfer, der Apps und Terminal-Tabs nach vorn holt und erst nach geprüftem Erfolg „ok“ meldet. Nur der Agent braucht die macOS-Berechtigungen „Bedienungshilfen“ und „Automation › Terminal“.
 
 ## Am Deck
 
-- **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt – am Mac entsperren, dann erneut tippen“ oder „Sitzung beendet – Tippen setzt sie in Terminal fort“.
+- **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt · Am Mac entsperren“ oder „Sitzung beendet · Tippen setzt fort“.
 - **Sitzungen**: alle laufenden Claude-Code- und Codex-Sitzungen, die neuesten zuerst, dazu höchstens vier kürzlich beendete. Senkrecht wischen blättert; oben rechts steht die Seite.
-- **Fokus**: vier Längen (15, 25, 50, 90 min), ein Tipp startet den Block. Während des Blocks zeigt ein Ring die Restzeit und „bis HH:MM“, daneben, wie viele Sitzungen warten, und die Fokuszeit des Tages. Pause und Weiter liegen links, „Fertig“ rechts schließt nach einer Sekunde Halten ab. Danach beginnt von selbst eine kurze Pause: ein wechselnder Satz und die Sitzungen, die währenddessen gewartet haben, direkt antippbar. Der Block läuft auf dem Board weiter, auch ohne Mac; startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
+- **Fokus**: vier Längen (15, 25, 50, 90 min), ein Tipp startet den Block. Während des Blocks zeigt ein Ring die Restzeit und „bis HH:MM“, daneben, wie viele Sitzungen warten, und die Fokuszeit des Tages. Anhalten und Weiter liegen links, „Fertig“ rechts schließt nach einer Sekunde Halten ab. Danach beginnt von selbst eine kurze Pause: ein wechselnder Satz und die Sitzungen, die währenddessen gewartet haben, direkt antippbar. Der Block läuft auf dem Board weiter, auch ohne Mac; startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
 - **Aussehen**: zwei Stile. „Braun“ (Standard) ist hell am Tag und dunkel in der Nacht und wechselt bei Sonnenauf- und -untergang am eingestellten Ort; die Kacheln sind Tasten, Farbe zeigt nur eine Funktion an (Orange wartet, Grün läuft). „Nachtglas“ ist das dunkle Glas mit zehn Szenen.
 - **Sperre**: Sperrst du den Mac, sperrt sich das Deck mit und zeigt nur noch die Uhr; Tippen und Wischen holen die Kacheln nicht zurück. Meldest du dich am Mac wieder an, gibt das Deck sie wieder frei.
 - **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der Fokusseite. In Braun: Bahnhofsuhr mit gelbem Sekundenzeiger oder große Ziffern, seitlich wischen wechselt. In Nachtglas: große Uhr über einer von zehn Szenen (Orbit, Relief, Aurora, Lichtlinie, Sternbahnen, Gezeiten, Dämmerung, Pendel, Glut, Regenglas). Seitlich wischen wechselt die Szene, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ hält die Szene an und schaltet Überblendungen ab.
 - **Navigation**: seitlich wischen wechselt die Seite, die Punkte unten zeigen, wo man ist; ein Tipp auf den Punktstreifen springt direkt.
 
-Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „offline“ und meldet Tipps sofort als „Mac nicht verbunden“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
+Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „getrennt“ und meldet Tipps sofort als „Mac getrennt“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
 
 ## Auf dem Mac
 
-- **Überblick** (⌘1): Live-Vorschau des Decks (gezeichnet vom selben C-Code wie die Firmware, Seiten umschaltbar, „Aufs Deck“ zeigt sie dort), letzter Wechsel, Fokus heute und die Sitzungen, die auf dich warten, jede mit „Holen“. Ein Problem steht oben als Hinweis mit passender Lösung.
+- **Überblick** (⌘1): Live-Vorschau des Decks (gezeichnet vom selben C-Code wie die Firmware, Seiten umschaltbar, „Aufs Deck“ zeigt sie dort), letzter Wechsel, Fokus heute und die Sitzungen, die auf dich warten, jede mit „Holen“. Ein Problem steht oben mit Lösung.
 - **Startseite** (⌘2): die vier Kacheln. Ziel aus der Liste auf eine Kachel ziehen oder Kachel anklicken und rechts wählen (automatisch, Sitzung, App, Kurzbefehl, Link). Kacheln untereinander ziehen tauscht sie, ⌘← / ⌘→ verschiebt, ⌘⌫ leert, „Am Mac testen“ (⌘T) löst sie aus wie das Deck. Änderungen werden sofort gespeichert, ⌘Z macht sie rückgängig.
-- **Fokus** (⌘3): Block mit einem Tipp starten (15, 25, 50 oder 90 min, ⌥1–4), anhalten, beenden, Pause. Daneben die Zeit von heute und „Nicht stören“ mit Einrichtungshilfe für die beiden Kurzbefehle.
+- **Fokus** (⌘3): Block mit einem Tipp starten (15, 25, 50 oder 90 min, ⌥1–4), anhalten, fertig, Pause. Daneben die Zeit von heute und „Nicht stören“ mit Einrichtungshilfe für die beiden Kurzbefehle.
 - **Uhr** (⌘4): in Braun das Zifferblatt (Zeiger oder Ziffern), in Nachtglas die Szene aus allen zehn wählen (← / →), wann die Uhr erscheint, „Bewegung reduzieren“, „Jetzt aufs Deck“. Wischt du am Deck die Szene weiter, übernimmt die App das.
 - **Darstellung** (⌘6 oder ⌘,): Stil (Braun oder Nachtglas), Tag und Nacht (automatisch nach Sonnenstand, immer Tag, immer Nacht) und der Ort für Sonnenauf- und -untergang. Die App selbst folgt Stil und Tageszeit. Unter „App anzeigen“: im Dock, in der Menüleiste (Fenster öffnen, Fokus starten und beenden, Beenden) oder beides.
-- **Zustand** (⌘5): Hostdienst, Deck, Abgleich, Wechsel-Helfer, Bedienungshilfen, Automation und Kurzbefehle, jeweils mit einer Lösung, dazu Firmware, letzter Wechsel und App-Version.
+- **Zustand** (⌘5): Hostdienst, Deck, Abgleich, Helfer, Bedienungshilfen, Automation und Kurzbefehle, jeweils mit einer Lösung.
 
 Einstellungen und Status liegen in `~/Library/Application Support/DiscoDesk/` (`deck.json`, `status.json`, `host-state.json`). Unbekannte Schlüssel in `deck.json` bleiben erhalten.
 
-## Nicht stören während des Fokusblocks
+## Nicht stören im Block
 
-Der Hostdienst schaltet „Nicht stören“ ein, sobald ein Fokusblock läuft (Pause und Kurze Pause zählen nicht), und wieder aus, wenn der Block pausiert, endet oder zurückgesetzt wird. Er schaltet nur aus, was er selbst eingeschaltet hat; ein von dir von Hand gesetzter Fokus bleibt unberührt. Dafür braucht er zwei Kurzbefehle, einmalig anlegen:
+Der Hostdienst schaltet „Nicht stören“ ein, sobald ein Block läuft (die Pause zählt nicht), und wieder aus, wenn der Block angehalten wird, endet oder zurückgesetzt wird. Er schaltet nur aus, was er selbst eingeschaltet hat; ein von dir von Hand gesetzter Fokus bleibt unberührt. Dafür braucht er zwei Kurzbefehle, einmalig anlegen:
 
 1. Kurzbefehle-App öffnen, ⌘N für einen neuen Kurzbefehl.
 2. Namen exakt `Disco Desk Fokus an` vergeben, Aktion „Fokus festlegen“ hinzufügen und auf „Nicht stören“ · „Einschalten“ · „Bis zum Ausschalten“ stellen.
@@ -44,9 +70,9 @@ Der Hostdienst prüft alle 5 Minuten, ob beide Kurzbefehle existieren, und melde
 
 ## Build, Installation, Wiederherstellung
 
-- Firmware: `uvx --from platformio==6.1.18 pio run -d firmware`. Bildschirmansichten ohne Hardware: `cc -O2 -Isrc tools/render.c -o render && ./render OUT` (im Ordner `firmware`).
+- Firmware: `uvx --from platformio==6.1.18 pio run -d firmware`. Bildschirmansichten ohne Hardware: `cc -O2 -Isrc tools/render.c -o render && ./render OUT` im Ordner `firmware` (`OUT` muss existieren).
 - Mac-App: `mac/install-dev.sh` baut, signiert mit der lokalen Identität „Disco Desk Local“ (damit macOS die Berechtigungen über Neubauten hinweg behält) und startet den Agenten neu. `mac/build.sh` baut ohne Installation.
-- Dienste: Fenster-Helfer und Hostdienst liegen als Startdateien in der App (`Contents/Library/LaunchAgents`); `mac/install-dev.sh` meldet sie bei macOS an, die Anmeldeobjekte zeigen sie unter dem einen Eintrag „Disco Desk“.
+- Dienste: Helfer und Hostdienst liegen als Startdateien in der App (`Contents/Library/LaunchAgents`); `mac/install-dev.sh` meldet sie bei macOS an, die Anmeldeobjekte zeigen sie unter dem einen Eintrag „Disco Desk“.
 - Hostdienst: Python-Abhängigkeiten in `host/requirements.txt` (`pyphen` liefert die Silbentrennung der Kachelnamen; fehlt es, bleiben Titel ungetrennt), installieren mit `uv pip install --python "$HOME/Library/Application Support/DiscoDesk/env/bin/python" -r host/requirements.txt`; Neustart mit `launchctl kickstart -k gui/$(id -u)/de.disco-desk.host`.
 
 Die aktuelle Firmware ist `firmware/disco-desk.bin`. Frühere Stände: `firmware/recovery/deck-v1.bin`, `firmware/recovery/deck-v2.bin` und das ursprüngliche Flash-Abbild `firmware/recovery/original-internal-flash.bin`. Vor dem Flashen den Hostdienst stoppen (`launchctl bootout gui/$(id -u)/de.disco-desk.host`), dann `st-flash --connect-under-reset --reset write DATEI 0x08000000`, danach den Dienst wieder anmelden (`"$HOME/Applications/Disco Desk.app/Contents/MacOS/DiscoDesk" --register`). Flashen ändert keine Einstellungen; die liegen auf dem Mac.
@@ -55,11 +81,12 @@ Die Schrift ist Mona Sans unter der SIL Open Font License (`firmware/tools/fonts
 
 ## Protokoll und Tests
 
-Die Zeilen zwischen Mac und Deck und das Testwerkzeug `host/deckctl.py` stehen in [PROTOCOL.md](PROTOCOL.md). Flashen: Hostdienst stoppen, `st-info --serial` muss `SERIENNUMMER` zeigen, flashen, Dienst wieder laden, nach etwa 8 s mit `PING` prüfen.
+Die Zeilen zwischen Mac und Deck und das Testwerkzeug `host/deckctl.py` stehen in [firmware/PROTOCOL.md](firmware/PROTOCOL.md). Flashen: Hostdienst stoppen, `st-info --serial` muss `SERIENNUMMER` zeigen, flashen, Dienst wieder laden, nach etwa 8 s mit `PING` prüfen.
 
 ## Offen
 
 - Kurzbefehle „Disco Desk Fokus an“ und „Disco Desk Fokus aus“ anlegen (Einrichtungshilfe unter „Fokus“ in der App).
 - Echte Wechseltests mit Bambu Studio (nie beenden, ungesicherte Arbeit) und Claude Code im Terminal, Aufnahme, Schlafen und Aufwachen, Anmeldeobjekte prüfen.
 - Silbentrennung trennt manchmal unschön („Produktentscheidun-gen“).
+- Die beiden Bambu-Projekte in `versions/` wurden in Bambu Studio neu gespeichert, ohne fertigen Druckauftrag; vor dem Druck neu slicen.
 - Braun-Pausenskala: Zeiger am Anfang wirkt klobig.
