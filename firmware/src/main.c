@@ -81,6 +81,7 @@ static uint32_t *surface;
 static unsigned front, frames;
 static int deck_locked;
 static int dirty = 1, saver_seconds = 120, preferred_minutes = 25, before_ambient;
+static void clock_tick(uint32_t now);
 static uint32_t deadline, last_input, last_frame, press_time;
 static int session_bank = 1;
 static uint32_t freeze_until; /* holds the displayed frame still while the host reads it */
@@ -506,15 +507,20 @@ static void process(char *line) {
     char *save = line, *type = field(&save);
     if (!type)
         return;
-    if (!strcmp(type, "S")) { /* S|HH:MM|date|session_pages */
-        char *clock = field(&save), *date = field(&save), *pages = field(&save);
+    if (!strcmp(type, "S")) { /* S|HH:MM|date|session_pages|SS */
+        char *clock = field(&save), *date = field(&save), *pages = field(&save), *secs = field(&save);
         if (!clock || strlen(clock) != 5 || clock[0] < '0' || clock[0] > '2' || clock[1] < '0' || clock[1] > '9' ||
             clock[2] != ':' || clock[3] < '0' || clock[3] > '5' || clock[4] < '0' || clock[4] > '9' || !date || !pages)
             return;
         if (strcmp(D.clock, clock) || !D.online)
             dirty = 1;
-        if (strcmp(D.clock, clock))
-            b_minute_at = now; /* the Braun second hand counts from here */
+        if (secs) { /* the second hand counts from the host's second, a late line does not hold it back */
+            int ss = atoi(secs);
+            uint32_t at = now - (uint32_t)(ss < 0 ? 0 : ss > 59 ? 59 : ss) * 1000;
+            if (strcmp(D.clock, clock) || (int32_t)(at - b_minute_at) > 400 || (int32_t)(b_minute_at - at) > 400)
+                b_minute_at = at;
+        } else if (strcmp(D.clock, clock))
+            b_minute_at = now;
         memcpy(D.clock, clock, 6);
         if (D.date[0] && strcmp(D.date, date))
             D.f_today = 0; /* a new day */
@@ -823,6 +829,7 @@ static void tick(uint32_t now) {
             D.pressed = -1;
         }
     }
+    clock_tick(now);
     /* the clock takes over after a while, except from a finished block or from music that plays */
     if (D.page != PAGE_AMBIENT && saver_seconds && now - last_input >= (uint32_t)saver_seconds * 1000 &&
         !(D.page == PAGE_FOCUS && D.f_state == F_DONE) && !(D.page == PAGE_MUSIC && D.m_state == M_PLAY)) {
@@ -843,6 +850,18 @@ static void tick(uint32_t now) {
         last_frame = now;
         present(now);
     }
+}
+
+/* Turn the minute on the deck's own count when the host's next line is late. */
+static void clock_tick(uint32_t now) {
+    char *c = D.clock;
+    if (c[2] != ':' || now - b_minute_at < 60000)
+        return;
+    b_minute_at += 60000;
+    int m = ((c[0] - '0') * 10 + c[1] - '0') * 60 + (c[3] - '0') * 10 + c[4] - '0' + 1;
+    m %= 1440;
+    snprintf(c, 6, "%02d:%02d", m / 60, m % 60);
+    dirty = 1;
 }
 
 static void deck_init(void) {
