@@ -41,7 +41,7 @@ struct StartPane: View {
         }
         .padding(14)
         .background(Ink.well, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Ink.braun ? Ink.rule : .white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Ink.rule))
     }
 
     /// Keyboard: ⌥1–4 picks a tile, ⌘← / ⌘→ moves it, ⌘⌫ clears it.
@@ -104,13 +104,12 @@ struct TileCard: View {
         }
         .padding(.horizontal, 15).padding(.top, 12).padding(.bottom, 12)
         .frame(width: 229, height: 132, alignment: .topLeading)
-        .modifier(TileSurface(waiting: waiting, empty: empty))
+        .modifier(TileSurface(empty: empty))
         .overlay {
             RoundedRectangle(cornerRadius: 21, style: .continuous)
                 .strokeBorder(targeted ? Ink.cool : on ? Ink.amber : .clear, lineWidth: 2)
                 .padding(-1)
         }
-        .glow(on ? Ink.amber.opacity(0.25) : .clear, radius: 12)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .onTapGesture { model.selected = index }
         .modifier(TileDrop(model: model, index: index))
@@ -120,24 +119,15 @@ struct TileCard: View {
     }
 }
 
-/// A start tile: glass on Nachtglas; on Braun a key as on the deck, an empty place stays a dashed recess.
+/// A start tile: a key as on the deck; an empty place stays a dashed recess.
 private struct TileSurface: ViewModifier {
-    let waiting: Bool
     let empty: Bool
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        if Ink.braun {
-            if empty {
-                content.overlay { shape.strokeBorder(Ink.veil(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
-            } else {
-                content.modifier(Key(shape: shape))
-            }
+        if empty {
+            content.overlay { shape.strokeBorder(Ink.veil(0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
         } else {
-            content
-                .glass(20, tint: waiting ? Ink.warm : nil, strength: empty ? 0.6 : 1)
-                .overlay {
-                    if empty { shape.strokeBorder(.white.opacity(0.14), style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
-                }
+            content.modifier(Key(shape: shape))
         }
     }
 }
@@ -216,7 +206,7 @@ struct TileInspector: View {
             if spec.kind == "empty" {
                 Hint("Ziel rechts wählen oder herziehen")
             } else {
-                GlassField(placeholder: "Eigener Titel (optional)", text: $model.tiles[i].label, snapshot: model.snapshot) { model.save() }
+                InputField(placeholder: "Eigener Titel (optional)", text: $model.tiles[i].label, snapshot: model.snapshot) { model.save() }
                     .onChange(of: model.tiles[i].label) { _, _ in model.labelChanged() }
                 if spec.kind == "recent" {
                     Hint("wartet vor arbeitet vor fertig")
@@ -283,7 +273,7 @@ struct TargetPicker: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Link").font(Ink.font(12.5, 560)).foregroundStyle(Ink.dim)
                 HStack(spacing: 8) {
-                    GlassField(placeholder: "https://… oder claude://…", text: $model.link, snapshot: model.snapshot) { addLink() }
+                    InputField(placeholder: "https://… oder claude://…", text: $model.link, snapshot: model.snapshot) { addLink() }
                     PillButton(title: "Ablegen", compact: true) { addLink() }.disabled(URL(string: model.link)?.scheme == nil)
                 }
             }

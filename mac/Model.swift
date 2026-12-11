@@ -105,7 +105,7 @@ struct LiveDND {
 
 /// What the host derived for the look: the effective night and today's sun times.
 struct LiveAppearance {
-    var theme = "", setting = "", sunrise = "", sunset = "", location = ""
+    var setting = "", sunrise = "", sunset = "", location = ""
     var night: Bool?
 }
 
@@ -153,7 +153,7 @@ struct LiveStatus {
                           lastError: str(n["last_error"] ?? n["lastError"]))
         }
         if let a = d["appearance"] as? [String: Any] {
-            appearance = LiveAppearance(theme: str(a["theme"]), setting: str(a["setting"]), sunrise: str(a["sunrise"]),
+            appearance = LiveAppearance(setting: str(a["setting"]), sunrise: str(a["sunrise"]),
                                         sunset: str(a["sunset"]), location: str(a["location"]), night: a["night"] as? Bool)
         }
     }
@@ -198,8 +198,7 @@ enum DeckPage: Int, CaseIterable {
     var name: String { ["Start", "Sitzungen", "Fokus", "Musik", "Uhr"][rawValue] }
 }
 
-let sceneNames = ["Orbit", "Relief", "Aurora", "Lichtlinie", "Sternbahnen", "Gezeiten", "Dämmerung", "Pendel", "Glut", "Regenglas"]
-/// Braun clock faces, in the firmware's order (BRAUN_FACES).
+/// Clock faces, in the firmware's order (BRAUN_FACES).
 let faceNames = ["Zeiger", "Ziffern"]
 let focusLengths = [15, 25, 50, 90]
 /// Today's focus time as the deck writes it: "25" "min" or "1 h 05" "".
@@ -213,12 +212,10 @@ let dndOff = "Disco Desk Fokus aus"
 @MainActor final class DeskModel: ObservableObject {
     @Published var tiles: [TileSpec] = Array(repeating: TileSpec(), count: 4)
     @Published var saverSeconds = 120
-    @Published var scene = 3
     @Published var reduceMotion = false
     @Published var dndEnabled = true
-    @Published var theme = "braun"          // "braun" or "nachtglas"
     @Published var appearance = "auto"      // "auto", "day" or "night"
-    @Published var face = 0                 // Braun clock face
+    @Published var face = 0                 // clock face
     @Published var location = Place.berlin
     @Published var selected = 0 { didSet { if selected != oldValue { testResult = "" } } }
     @Published var section: Section = .overview
@@ -288,17 +285,15 @@ let dndOff = "Disco Desk Fokus aus"
         let list = (stored["tiles"] as? [[String: Any]] ?? []).map(TileSpec.init)
         tiles = list.count == 4 ? list : [.recent("claude"), .recent("codex"), TileSpec(), TileSpec()]
         saverSeconds = stored["saverSeconds"] as? Int ?? 120
-        scene = stored["scene"] as? Int ?? 3
         reduceMotion = stored["reduceMotion"] as? Bool ?? false
         dndEnabled = stored["focusDnd"] as? Bool ?? true
-        theme = stored["theme"] as? String == "nachtglas" ? "nachtglas" : "braun"
         let look = stored["appearance"] as? String ?? "auto"
         appearance = ["auto", "day", "night"].contains(look) ? look : "auto"
         face = min(max(stored["face"] as? Int ?? 0, 0), faceNames.count - 1)
         location = Place(stored["location"] as? [String: Any]) ?? .berlin
     }
 
-    /// The deck can change the scene by swiping; the host writes that back into deck.json.
+    /// The deck can change the clock face by swiping; the host writes that back into deck.json.
     private func reloadIfChanged() {
         let stamp = (try? FileManager.default.attributesOfItem(atPath: deckURL.path))?[.modificationDate] as? Date
         guard let stamp, stamp != storedStamp else { return }
@@ -313,10 +308,8 @@ let dndOff = "Disco Desk Fokus aus"
         var next = stored
         next["tiles"] = tiles.map(\.json)
         next["saverSeconds"] = saverSeconds
-        next["scene"] = scene
         next["reduceMotion"] = reduceMotion
         next["focusDnd"] = dndEnabled
-        next["theme"] = theme
         next["appearance"] = appearance
         next["face"] = face
         next["location"] = location.json
@@ -346,11 +339,11 @@ let dndOff = "Disco Desk Fokus aus"
 
     /// The settings ⌘Z restores.
     private struct Undoable {
-        var tiles: [TileSpec], theme: String, appearance: String, location: Place
+        var tiles: [TileSpec], appearance: String, location: Place
     }
 
     private func remember() {
-        history.append(Undoable(tiles: tiles, theme: theme, appearance: appearance, location: location))
+        history.append(Undoable(tiles: tiles, appearance: appearance, location: location))
         if history.count > 30 { history.removeFirst() }
         canUndo = true
     }
@@ -378,7 +371,6 @@ let dndOff = "Disco Desk Fokus aus"
     func undo() {
         guard let last = history.popLast() else { return }
         tiles = last.tiles
-        theme = last.theme
         appearance = last.appearance
         location = last.location
         canUndo = !history.isEmpty
@@ -393,14 +385,12 @@ let dndOff = "Disco Desk Fokus aus"
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
-    func setScene(_ n: Int) { scene = n; save() }
     func setSaver(_ s: Int) { saverSeconds = s; save() }
     func setReduceMotion(_ on: Bool) { reduceMotion = on; save() }
     func setDnd(_ on: Bool) { dndEnabled = on; save() }
 
     // MARK: look
 
-    func setTheme(_ t: String) { guard t != theme else { return }; remember(); theme = t; save() }
     func setAppearance(_ a: String) { guard a != appearance else { return }; remember(); appearance = a; save() }
     func setFace(_ n: Int) { face = n; save() }
     func setLocation(_ p: Place) {
@@ -438,9 +428,6 @@ let dndOff = "Disco Desk Fokus aus"
         }
     }
 
-    /// The deck's look as the firmware numbers it: 0 nachtglas, 1 braun.
-    var deckTheme: Int { theme == "nachtglas" ? 0 : 1 }
-
     /// Night right now: fixed by the setting, in auto from the host's sun times; until the host has
     /// computed them, the Mac's own light or dark appearance stands in.
     var night: Bool {
@@ -453,7 +440,7 @@ let dndOff = "Disco Desk Fokus aus"
         }
     }
 
-    var look: Look { theme == "nachtglas" ? .glass : night ? .braunNight : .braunDay }
+    var look: Look { night ? .braunNight : .braunDay }
 
     // MARK: live state
 

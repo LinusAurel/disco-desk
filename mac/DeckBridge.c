@@ -50,18 +50,16 @@ void deck_preview_feedback(int i, int phase, const char *title, uint32_t since) 
     snprintf(D.fb[i].title, sizeof D.fb[i].title, "%s", title);
 }
 
-void deck_preview_set(int page, int online, const char *clock, int scene, int reduce_motion, int pressed) {
+void deck_preview_set(int page, int online, const char *clock, int reduce_motion, int pressed) {
     D.page = page;
     D.online = online;
-    D.scene = scene;
     D.reduce_motion = reduce_motion;
     D.pressed = pressed;
     snprintf(D.clock, sizeof D.clock, "%s", clock);
 }
 
 /* Call after deck_preview_reset, before every render: the look the deck is in. */
-void deck_preview_theme(int theme, int night, int face) {
-    D.theme = theme >= 0 && theme < THEME_COUNT ? theme : THEME_GLASS;
+void deck_preview_look(int night, int face) {
     D.night = night ? 1 : 0;
     D.face = face >= 0 && face < BRAUN_FACES ? face : 0;
 }

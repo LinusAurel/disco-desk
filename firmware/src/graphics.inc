@@ -98,23 +98,6 @@ static void box(int x, int y, int w, int h, unsigned c) {
             *p++ = 0xff000000 | c;
     }
 }
-static void ln(int x, int y, int u, int v, unsigned c) {
-    int dx = abs(u - x), sx = x < u ? 1 : -1, dy = -abs(v - y), sy = y < v ? 1 : -1, err = dx + dy;
-    for (;;) {
-        dot(x, y, c);
-        if (x == u && y == v)
-            break;
-        int e = 2 * err;
-        if (e >= dy) {
-            err += dy;
-            x += sx;
-        }
-        if (e <= dx) {
-            err += dx;
-            y += sy;
-        }
-    }
-}
 static void glyph(int x, int y, const Face *f, unsigned g, int w, unsigned color) {
     const unsigned char *a = f->mask + f->off[g];
     int pad = (f->size * 17 + 99) / 100; /* matches tools/make_font.py */

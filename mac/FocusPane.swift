@@ -36,16 +36,12 @@ struct TimerCard: View {
                 let progress = active ? Double(left) / Double(total) : state == 3 ? 0 : 1
                 let color: Color = f?.isBreak == true ? Ink.mint : state == 2 ? Ink.dim : Ink.amber
                 ZStack {
-                    if Ink.braun { DialScale() } else { Circle().stroke(.white.opacity(0.07), lineWidth: 10) }
+                    DialScale()
                     if active {
                         Circle().trim(from: 0, to: progress)
-                            .stroke(AngularGradient(colors: Ink.braun ? [f?.isBreak == true ? Ink.mint : Ink.amber2] :
-                                                        f?.isBreak == true ? [Ink.mint.opacity(0.5), Ink.mint] : [Ink.amber2, Ink.amber, Color(hex: 0xFFE2B0)],
-                                                    center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * progress)),
-                                    style: StrokeStyle(lineWidth: Ink.braun ? 3 : 10, lineCap: Ink.braun ? .butt : .round))
-                            .padding(Ink.braun ? 2 : 0)
+                            .stroke(f?.isBreak == true ? Ink.mint : Ink.amber2, style: StrokeStyle(lineWidth: 3, lineCap: .butt))
+                            .padding(2)
                             .rotationEffect(.degrees(-90))
-                            .glow(color.opacity(0.5), radius: 10)
                             .opacity(state == 2 ? 0.45 : 1)
                     }
                     VStack(spacing: 6) {
@@ -63,13 +59,12 @@ struct TimerCard: View {
                 }
                 .frame(width: 250, height: 250)
             }
-            .background(Circle().fill(RadialGradient(colors: [Ink.amber2.opacity(Ink.braun ? 0 : active && state == 1 ? 0.2 : 0.07), .clear], center: .center, startRadius: 0, endRadius: 125)).frame(width: 250, height: 250))
 
             controls(state, f)
         }
         .padding(.vertical, 30).padding(.horizontal, 24)
         .frame(maxWidth: .infinity)
-        .glass(24)
+        .panel(24)
         .background(keys(state))
     }
 
@@ -93,7 +88,7 @@ struct TimerCard: View {
                         Button { model.focus("start", minutes: m) } label: {
                             VStack(spacing: 0) {
                                 Text("\(m)").font(Ink.numeral(26, m == 25 ? 330 : 260))
-                                Text("min").font(Ink.font(11.5, 500)).foregroundStyle(m == 25 ? (Ink.braun ? Ink.onPrimary.opacity(0.85) : Color(hex: 0x3A1A08)) : Ink.dim)
+                                Text("min").font(Ink.font(11.5, 500)).foregroundStyle(m == 25 ? Ink.onPrimary.opacity(0.85) : Ink.dim)
                             }
                             .foregroundStyle(m == 25 ? Ink.onPrimary : Ink.text)
                             .frame(width: 84, height: 66)
@@ -147,13 +142,7 @@ private struct LengthSurface: ViewModifier {
     let primary: Bool
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        if Ink.braun {
-            content.modifier(Key(shape: shape, fill: primary ? Palette.current.primaryColors : nil))
-        } else if primary {
-            content.background { shape.fill(Ink.primary) }.shadow(color: Ink.amber2.opacity(0.35), radius: 14, y: 4)
-        } else {
-            content.glass(18, strength: 1.3)
-        }
+        content.modifier(Key(shape: shape, fill: primary ? Palette.current.primaryColors : nil))
     }
 }
 
@@ -180,8 +169,8 @@ struct TodayCard: View {
             }
             HStack(spacing: 6) {
                 ForEach(0..<max(4, min(blocks, 10)), id: \.self) { n in
-                    Capsule().fill(n < blocks ? AnyShapeStyle(Ink.braun ? AnyShapeStyle(Ink.text) : AnyShapeStyle(Ink.primary)) : AnyShapeStyle(Ink.veil(0.08)))
-                        .frame(width: 30, height: Ink.braun ? 4 : 6)
+                    Capsule().fill(n < blocks ? Ink.text : Ink.veil(0.08))
+                        .frame(width: 30, height: 4)
                 }
             }
         }
@@ -256,7 +245,7 @@ struct DndCard: View {
                                 Image(systemName: "doc.on.doc").font(.system(size: 10.5)).foregroundStyle(Ink.dim)
                             }
                             .padding(.horizontal, 10).frame(height: 26)
-                            .raisedCapsule(strength: 1.3)
+                            .raisedCapsule()
                         }
                         .buttonStyle(PressStyle())
                         .help("Namen kopieren")

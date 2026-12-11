@@ -2,50 +2,38 @@ import AppKit
 import CoreText
 import SwiftUI
 
-/// The look the whole app is drawn in: Nachtglas, or Braun by day or by night.
+/// The look the whole app is drawn in: Braun by day or by night.
 enum Look: String {
-    case glass, braunDay, braunNight
-    var braun: Bool { self != .glass }
-    var dark: Bool { self != .braunDay }
-    var file: String { ["glass": "nachtglas", "braunDay": "braun-tag", "braunNight": "braun-nacht"][rawValue] ?? rawValue }
+    case braunDay, braunNight
+    var dark: Bool { self == .braunNight }
+    var file: String { ["braunDay": "braun-tag", "braunNight": "braun-nacht"][rawValue] ?? rawValue }
 }
 
-/// Every colour the app uses, per look. Views read them through `Ink`, so panes stay theme-agnostic.
+/// Every colour the app uses, per look. Views read them through `Ink`, so panes work by day and by night.
 struct Palette {
     var look: Look
-    var ground, text, dim, faint, warm, amber, amber2, cool, mint, error, violet: Color
+    var ground, text, dim, faint, warm, amber, amber2, cool, mint, error: Color
     var hues: [Color]
     var primaryColors: [Color]
     var primaryStart = UnitPoint.topLeading, primaryEnd = UnitPoint.bottomTrailing
     var onPrimary: Color          // ink on the primary key and on signal badges
-    var veil: Color               // overlays: white on glass, ink on Braun
+    var veil: Color               // overlays, in ink
     var veilScale: Double = 1
     var rule: Color               // hairlines
     var well: Color               // recessed areas: the tile tray, text fields
-    var panel: Color              // flat card surface (Braun)
-    var side: Color               // sidebar ground (Braun)
-    var keyHi, key, keyLo: Color  // convex keys, lit from above (Braun)
+    var panel: Color              // flat card surface
+    var side: Color               // sidebar ground
+    var keyHi, key, keyLo: Color  // convex keys, lit from above
     var shade, shade2: Color      // key shadows: contact and soft
     var lampOff: Color
     var second: Color             // the yellow second hand
-
-    static let glass = Palette(
-        look: .glass,
-        ground: Color(hex: 0x09081A), text: Color(hex: 0xF4F1FF), dim: Color(hex: 0xA6A2C6), faint: Color(hex: 0x5F5B82),
-        warm: Color(hex: 0xFF9A76), amber: Color(hex: 0xFFC46B), amber2: Color(hex: 0xFF8A5C), cool: Color(hex: 0x7FE0FF),
-        mint: Color(hex: 0x8CF0C4), error: Color(hex: 0xFF9C9C), violet: Color(hex: 0x6E3CAA),
-        hues: [0x6FB7FF, 0x5ED6B0, 0xC9A0FF, 0xFF9E7A, 0xE8D36A, 0x7FDCEB, 0xF28DB2, 0xA8C97A].map { Color(hex: $0) },
-        primaryColors: [Color(hex: 0xFFC46B), Color(hex: 0xFF8A5C)],
-        onPrimary: Color(hex: 0x2A1206), veil: .white, rule: .white.opacity(0.06), well: .black.opacity(0.35),
-        panel: .clear, side: .white.opacity(0.025), keyHi: .white, key: .white, keyLo: .white, shade: .clear, shade2: .clear,
-        lampOff: Color(hex: 0x5F5B82), second: Color(hex: 0xFFC46B))
 
     /// Braun by day: warm off-white, ink, one signal orange, a green lamp.
     static let braunDay = Palette(
         look: .braunDay,
         ground: Color(hex: 0xE8E4DA), text: Color(hex: 0x22201C), dim: Color(hex: 0x6F6A61), faint: Color(hex: 0xB9B3A6),
         warm: Color(hex: 0xE0561C), amber: Color(hex: 0x22201C), amber2: Color(hex: 0xE0561C), cool: Color(hex: 0x5A8F3C),
-        mint: Color(hex: 0x5A8F3C), error: Color(hex: 0xE0561C), violet: Color(hex: 0x6F6A61),
+        mint: Color(hex: 0x5A8F3C), error: Color(hex: 0xE0561C),
         hues: [0x4F7AA6, 0x4E8F72, 0x85709F, 0xB8693F, 0xA88A2C, 0x4A8B99, 0xA35F7C, 0x6E8A45].map { Color(hex: $0) },
         primaryColors: [Color(hex: 0xF2884F), Color(hex: 0xE0561C), Color(hex: 0xC94D18)], primaryStart: .top, primaryEnd: .bottom,
         onPrimary: .white, veil: Color(hex: 0x22201C), veilScale: 0.9, rule: Color(hex: 0xD3CDC0), well: Color(hex: 0xDED9CD),
@@ -59,7 +47,7 @@ struct Palette {
         look: .braunNight,
         ground: Color(hex: 0x151412), text: Color(hex: 0xECE6D8), dim: Color(hex: 0x8F897D), faint: Color(hex: 0x4A453F),
         warm: Color(hex: 0xE8692C), amber: Color(hex: 0xECE6D8), amber2: Color(hex: 0xE8692C), cool: Color(hex: 0x7FB35A),
-        mint: Color(hex: 0x7FB35A), error: Color(hex: 0xE8692C), violet: Color(hex: 0x8F897D),
+        mint: Color(hex: 0x7FB35A), error: Color(hex: 0xE8692C),
         hues: [0x7FA3CC, 0x74B396, 0xAA97C6, 0xD99470, 0xCDB25A, 0x73B2BF, 0xC98AA4, 0x97B06E].map { Color(hex: $0) },
         primaryColors: [Color(hex: 0xF2884F), Color(hex: 0xE8692C), Color(hex: 0xC4521C)], primaryStart: .top, primaryEnd: .bottom,
         onPrimary: Color(hex: 0x1A120C), veil: Color(hex: 0xECE6D8), veilScale: 0.8, rule: Color(hex: 0x2E2B27), well: Color(hex: 0x100F0D),
@@ -70,32 +58,29 @@ struct Palette {
 
     static func of(_ look: Look) -> Palette {
         switch look {
-        case .glass: glass
         case .braunDay: braunDay
         case .braunNight: braunNight
         }
     }
 
     /// The palette views draw with; DeskView sets it from the model before its body is built.
-    nonisolated(unsafe) static var current = Palette.glass
+    nonisolated(unsafe) static var current = Palette.braunDay
     static func use(_ look: Look) { if current.look != look { current = of(look) } }
 }
 
-/// Design tokens, read from the current palette. Nachtglas values match the deck (firmware/src/visual.inc).
+/// Design tokens, read from the current palette. Values match the deck (firmware/src/braun.inc).
 enum Ink {
     static var p: Palette { Palette.current }
-    static var braun: Bool { p.look.braun }
     static var ground: Color { p.ground }
     static var text: Color { p.text }
     static var dim: Color { p.dim }
     static var faint: Color { p.faint }      // decoration only, too faint for text
     static var warm: Color { p.warm }        // waiting
-    static var amber: Color { p.amber }      // accent and selection (ink on Braun)
+    static var amber: Color { p.amber }      // accent and selection, in ink
     static var amber2: Color { p.amber2 }
     static var cool: Color { p.cool }        // working
     static var mint: Color { p.mint }        // success
     static var error: Color { p.error }
-    static var violet: Color { p.violet }
     static var hues: [Color] { p.hues }
     static var onPrimary: Color { p.onPrimary }
     static var rule: Color { p.rule }
@@ -103,7 +88,7 @@ enum Ink {
 
     static var primary: LinearGradient { LinearGradient(colors: p.primaryColors, startPoint: p.primaryStart, endPoint: p.primaryEnd) }
 
-    /// An overlay at the given strength: white on glass, ink on Braun.
+    /// An overlay at the given strength, in ink.
     static func veil(_ opacity: Double) -> Color { p.veil.opacity(opacity * p.veilScale) }
 
     static let card: CGFloat = 20
@@ -181,55 +166,22 @@ extension Color {
 
 // MARK: surfaces
 
-/// The window ground: the night with its violet and deep-blue haze, or Braun's flat warm ground.
-struct Night: View {
-    var warmth: Double = 0
+/// The window ground: Braun's flat warm ground.
+struct Ground: View {
     var body: some View {
-        if Ink.braun {
-            Ink.ground.ignoresSafeArea()
-        } else {
-            ZStack {
-                Ink.ground
-                RadialGradient(colors: [Color(hex: 0x2A1B4A).opacity(0.9), .clear], center: UnitPoint(x: 0.05, y: -0.05), startRadius: 0, endRadius: 720)
-                RadialGradient(colors: [Ink.violet.opacity(0.22), .clear], center: UnitPoint(x: 0.35, y: 0.1), startRadius: 0, endRadius: 520)
-                RadialGradient(colors: [Color(hex: 0x0F2A44).opacity(0.85), .clear], center: UnitPoint(x: 1.0, y: 1.05), startRadius: 0, endRadius: 760)
-                if warmth > 0 {
-                    RadialGradient(colors: [Color(hex: 0xFF7850).opacity(0.14 * warmth), .clear], center: UnitPoint(x: 0.95, y: 0.95), startRadius: 0, endRadius: 600)
-                }
-            }
-            .ignoresSafeArea()
-        }
+        Ink.ground.ignoresSafeArea()
     }
 }
 
-/// Glass: white at 5 to 8 percent, a 1 px top highlight and a hairline.
-/// On Braun the same call draws a flat panel with a hairline; a tint only colours the hairline.
-struct Glass<S: InsettableShape>: ViewModifier {
+/// A flat panel with a hairline; a tint only colours the hairline.
+struct Panel<S: InsettableShape>: ViewModifier {
     var shape: S
     var tint: Color? = nil
     var strength: Double = 1
     func body(content: Content) -> some View {
-        if Ink.braun {
-            content
-                .background { shape.fill(Palette.current.panel.opacity(min(1, strength))) }
-                .overlay { shape.strokeBorder(tint.map { $0.opacity(0.45) } ?? Ink.rule, lineWidth: 1) }
-        } else {
-            content
-                .background {
-                    ZStack {
-                        shape.fill(LinearGradient(colors: [.white.opacity(0.075 * strength), .white.opacity(0.035 * strength)], startPoint: .top, endPoint: .bottom))
-                        if let tint {
-                            shape.fill(RadialGradient(colors: [tint.opacity(0.34), tint.opacity(0.04)], center: UnitPoint(x: 1, y: 1.1), startRadius: 0, endRadius: 320))
-                        }
-                    }
-                }
-                .overlay {
-                    shape.strokeBorder((tint ?? .white).opacity(tint == nil ? 0.075 : 0.3), lineWidth: 1)
-                }
-                .overlay {
-                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(tint == nil ? 0.16 : 0.3), location: 0), .init(color: .clear, location: 0.12)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                }
-        }
+        content
+            .background { shape.fill(Palette.current.panel.opacity(min(1, strength))) }
+            .overlay { shape.strokeBorder(tint.map { $0.opacity(0.45) } ?? Ink.rule, lineWidth: 1) }
     }
 }
 
@@ -261,50 +213,42 @@ struct Key<S: InsettableShape>: ViewModifier {
     }
 }
 
-/// A recessed field: a well on Braun, glass on Nachtglas.
+/// A recessed field.
 struct Well<S: InsettableShape>: ViewModifier {
     var shape: S
     func body(content: Content) -> some View {
-        if Ink.braun {
-            content
-                .background { shape.fill(Ink.well) }
-                .overlay { shape.strokeBorder(LinearGradient(colors: [Palette.current.shade, Ink.rule], startPoint: .top, endPoint: .center), lineWidth: 1) }
-        } else {
-            content.modifier(Glass(shape: shape, strength: 0.9))
-        }
+        content
+            .background { shape.fill(Ink.well) }
+            .overlay { shape.strokeBorder(LinearGradient(colors: [Palette.current.shade, Ink.rule], startPoint: .top, endPoint: .center), lineWidth: 1) }
     }
 }
 
 extension View {
-    func glass(_ radius: CGFloat = Ink.card, tint: Color? = nil, strength: Double = 1) -> some View {
-        modifier(Glass(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), tint: tint, strength: strength))
+    func panel(_ radius: CGFloat = Ink.card, tint: Color? = nil, strength: Double = 1) -> some View {
+        modifier(Panel(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), tint: tint, strength: strength))
     }
-    func glassCapsule(tint: Color? = nil, strength: Double = 1) -> some View {
-        modifier(Glass(shape: Capsule(), tint: tint, strength: strength))
+    func panelCapsule(tint: Color? = nil, strength: Double = 1) -> some View {
+        modifier(Panel(shape: Capsule(), tint: tint, strength: strength))
     }
-    /// A padded glass card.
+    /// A padded card.
     func card(_ padding: CGFloat = 20, tint: Color? = nil) -> some View {
-        self.padding(padding).frame(maxWidth: .infinity, alignment: .leading).glass(tint: tint)
+        self.padding(padding).frame(maxWidth: .infinity, alignment: .leading).panel(tint: tint)
     }
-    /// Something you press: a convex key on Braun, stronger glass on Nachtglas.
-    @ViewBuilder func raised(_ radius: CGFloat, strength: Double = 1.3) -> some View {
-        if Ink.braun { modifier(Key(shape: RoundedRectangle(cornerRadius: radius, style: .continuous))) } else { glass(radius, strength: strength) }
+    /// Something you press: a convex key.
+    func raised(_ radius: CGFloat) -> some View {
+        modifier(Key(shape: RoundedRectangle(cornerRadius: radius, style: .continuous)))
     }
-    @ViewBuilder func raisedCapsule(strength: Double = 1.4) -> some View {
-        if Ink.braun { modifier(Key(shape: Capsule())) } else { glassCapsule(strength: strength) }
+    func raisedCapsule() -> some View {
+        modifier(Key(shape: Capsule()))
     }
     func well(_ radius: CGFloat = 12) -> some View {
         modifier(Well(shape: RoundedRectangle(cornerRadius: radius, style: .continuous)))
-    }
-    /// A coloured halo; Braun has no glow, so it draws nothing there.
-    func glow(_ color: Color, radius: CGFloat, y: CGFloat = 0) -> some View {
-        shadow(color: Ink.braun ? .clear : color, radius: radius, y: y)
     }
 }
 
 // MARK: controls
 
-/// Capsule button; primary is the amber focus gradient with dark ink (on Braun the orange key).
+/// Capsule button; primary is the orange key.
 struct PillButton: View {
     let title: String
     var icon: String? = nil
@@ -330,15 +274,7 @@ struct PillButton: View {
 private struct PillSurface: ViewModifier {
     let primary: Bool
     func body(content: Content) -> some View {
-        if Ink.braun {
-            content.modifier(Key(shape: Capsule(), fill: primary ? Palette.current.primaryColors : nil))
-        } else if primary {
-            content.background { Capsule().fill(Ink.primary) }
-                .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1).mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center)))
-                .shadow(color: Ink.amber2.opacity(0.35), radius: 14, y: 4)
-        } else {
-            content.glassCapsule(strength: 1.4)
-        }
+        content.modifier(Key(shape: Capsule(), fill: primary ? Palette.current.primaryColors : nil))
     }
 }
 
@@ -351,18 +287,18 @@ struct PressStyle: ButtonStyle {
 }
 
 /// Segment of capsules, drawn in SwiftUI so snapshots show it.
-/// On Braun: a recessed track in which the chosen option stands up as a key.
+/// A recessed track in which the chosen option stands up as a key.
 struct Chips<T: Hashable>: View {
     let options: [(T, String)]
     @Binding var selection: T
     var body: some View {
-        HStack(spacing: Ink.braun ? 2 : 6) {
+        HStack(spacing: 2) {
             ForEach(options, id: \.0) { value, label in
                 let on = value == selection
                 Button { selection = value } label: {
                     Text(label).font(Ink.font(12.5, on ? 620 : 500))
                         .foregroundStyle(on ? Ink.text : Ink.dim)
-                        .padding(.horizontal, 11).frame(height: Ink.braun ? 28 : 30)
+                        .padding(.horizontal, 11).frame(height: 28)
                         .fixedSize()
                         .modifier(ChipSurface(on: on))
                         .contentShape(Capsule())
@@ -379,39 +315,26 @@ struct Chips<T: Hashable>: View {
 private struct ChipSurface: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
-        if !on {
-            content
-        } else if Ink.braun {
-            content.modifier(Key(shape: Capsule()))
-        } else {
-            content.background { Capsule().fill(.white.opacity(0.13)) }.overlay { Capsule().strokeBorder(.white.opacity(0.18)) }
-        }
+        if on { content.modifier(Key(shape: Capsule())) } else { content }
     }
 }
 
 private struct ChipTrack: ViewModifier {
     func body(content: Content) -> some View {
-        if Ink.braun { content.modifier(Well(shape: Capsule())) } else { content.glassCapsule() }
+        content.modifier(Well(shape: Capsule()))
     }
 }
 
-/// A switch in the deck's style; on Braun a key that slides in a well, the track lit green when on.
+/// A switch in the deck's style: a key that slides in a well, the track lit green when on.
 struct Switch: View {
     @Binding var on: Bool
     var label: String
     var body: some View {
         Button { on.toggle() } label: {
             ZStack(alignment: on ? .trailing : .leading) {
-                if Ink.braun {
-                    Capsule().fill(on ? Ink.mint : Ink.well)
-                        .overlay(Capsule().strokeBorder(Palette.current.shade.opacity(on ? 0.6 : 1), lineWidth: 1))
-                    Circle().fill(.clear).frame(width: 20, height: 20).modifier(Key(shape: Circle())).padding(3)
-                } else {
-                    Capsule().fill(on ? AnyShapeStyle(Ink.primary) : AnyShapeStyle(Color.white.opacity(0.1)))
-                        .overlay(Capsule().strokeBorder(.white.opacity(on ? 0.25 : 0.12)))
-                    Circle().fill(on ? Color(hex: 0xFFF4E6) : Ink.dim).frame(width: 20, height: 20).padding(3)
-                        .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
-                }
+                Capsule().fill(on ? Ink.mint : Ink.well)
+                    .overlay(Capsule().strokeBorder(Palette.current.shade.opacity(on ? 0.6 : 1), lineWidth: 1))
+                Circle().fill(.clear).frame(width: 20, height: 20).modifier(Key(shape: Circle())).padding(3)
             }
             .frame(width: 46, height: 26)
             .contentShape(Capsule())
@@ -422,21 +345,15 @@ struct Switch: View {
     }
 }
 
-/// A status light: glowing on Nachtglas, a small lamp with a bezel on Braun.
+/// A status light: a small lamp with a bezel.
 struct Dot: View {
     let color: Color
     var size: CGFloat = 8
-    var glow = true
     var body: some View {
-        if Ink.braun {
-            Circle().fill(color).frame(width: size, height: size)
-                .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.28), .clear, .black.opacity(0.22)], startPoint: .top, endPoint: .bottom)))
-                .padding(1.5)
-                .background(Circle().fill(Palette.current.keyLo))
-        } else {
-            Circle().fill(color).frame(width: size, height: size)
-                .shadow(color: glow ? color.opacity(0.8) : .clear, radius: 5)
-        }
+        Circle().fill(color).frame(width: size, height: size)
+            .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.28), .clear, .black.opacity(0.22)], startPoint: .top, endPoint: .bottom)))
+            .padding(1.5)
+            .background(Circle().fill(Palette.current.keyLo))
     }
 }
 
@@ -450,7 +367,7 @@ struct StatusTag: View {
             Text(text).font(Ink.font(12.5, 560)).foregroundStyle(Ink.text)
         }
         .padding(.horizontal, 12).frame(height: 28)
-        .glassCapsule()
+        .panelCapsule()
     }
 }
 
@@ -473,12 +390,12 @@ struct CardTitle: View {
     }
 }
 
-/// A small grey label over a value; lowercase on Braun, as on its scales.
+/// A small grey label over a value; lowercase, as on the deck's scales.
 struct Caption: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(Ink.braun ? text.lowercased() : text).font(Ink.font(13, 520)).foregroundStyle(Ink.dim)
+        Text(text.lowercased()).font(Ink.font(13, 520)).foregroundStyle(Ink.dim)
     }
 }
 
@@ -491,7 +408,7 @@ struct Hint: View {
 }
 
 /// Text field that renders as plain text in offscreen snapshots (AppKit fields do not draw there).
-struct GlassField: View {
+struct InputField: View {
     let placeholder: String
     @Binding var text: String
     var snapshot = false
@@ -511,24 +428,16 @@ struct GlassField: View {
     }
 }
 
-/// The deck's bezel around a live render: black glass on Nachtglas, a quiet housing on Braun.
+/// The deck's bezel around a live render: a quiet housing.
 struct Bezel: ViewModifier {
     var radius: CGFloat = 24
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if Ink.braun {
-            content
-                .background(Color(hex: Ink.p.look == .braunDay ? 0x2A2825 : 0x0B0A09), in: shape)
-                .overlay(shape.strokeBorder(Ink.p.look == .braunDay ? Color.black.opacity(0.25) : Ink.rule))
-                .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.14), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1))))
-                .shadow(color: Palette.current.shade, radius: 1, y: 1)
-                .shadow(color: Palette.current.shade2.opacity(2), radius: 16, y: 10)
-        } else {
-            content
-                .background(Color.black.opacity(0.85), in: shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.1)))
-                .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1))))
-                .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
-        }
+        content
+            .background(Color(hex: Ink.p.look == .braunDay ? 0x2A2825 : 0x0B0A09), in: shape)
+            .overlay(shape.strokeBorder(Ink.p.look == .braunDay ? Color.black.opacity(0.25) : Ink.rule))
+            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.14), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.1))))
+            .shadow(color: Palette.current.shade, radius: 1, y: 1)
+            .shadow(color: Palette.current.shade2.opacity(2), radius: 16, y: 10)
     }
 }

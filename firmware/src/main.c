@@ -85,10 +85,8 @@ static uint32_t deadline, last_input, last_frame, press_time;
 static int session_bank = 1;
 static uint32_t freeze_until; /* holds the displayed frame still while the host reads it */
 #include "graphics.inc"
-/* SDRAM after the two frame buffers holds the cached Nachtglas backdrop, then the cached Braun layer;
-   both end below the ST-LINK mailbox at 0xc0200000 */
-#define UI_BACKDROP ((uint32_t *)(LCD_FB_START_ADDRESS + 2 * FRAME_BYTES))
-#define UI_LAYER ((uint32_t *)(LCD_FB_START_ADDRESS + 3 * FRAME_BYTES))
+/* SDRAM after the two frame buffers holds the cached Braun layer, below the ST-LINK mailbox at 0xc0200000 */
+#define UI_LAYER ((uint32_t *)(LCD_FB_START_ADDRESS + 2 * FRAME_BYTES))
 /* Album covers: the host writes RGB565 pixels over the probe into one of two slots above the
    mailbox (uncached device memory), then announces them with ART|slot|id|w|h|crc32. */
 #define ART_BASE 0xc0300000u
@@ -284,13 +282,6 @@ static void press_focus(int id, uint32_t now) {
         end_break();
     }
 }
-static void set_scene(int scene, uint32_t now) {
-    D.scene = (scene + AMB_SCENES) % AMB_SCENES;
-    D.scene_at = now ? now : 1;
-    char msg[16];
-    snprintf(msg, sizeof msg, "SCENE|%d\n", D.scene);
-    send_line(msg);
-}
 static void set_face(int face) {
     D.face = (face % BRAUN_FACES + BRAUN_FACES) % BRAUN_FACES;
     char msg[16];
@@ -363,7 +354,7 @@ static void touch_event(int down, int x, int y, uint32_t now) {
             touch_count++;
             t_wake = D.page == PAGE_AMBIENT;
             if (t_wake) {
-                D.pressed = -1; /* decided on release: a swipe changes the scene, a tap wakes */
+                D.pressed = -1; /* decided on release: a swipe changes the clock face, a tap wakes */
             } else {
                 D.pressed = hit(x, y);
             }
@@ -383,10 +374,7 @@ static void touch_event(int down, int x, int y, uint32_t now) {
         } else if (deck_locked) {
             /* locked: the clock stays, nothing behind it can be reached from the deck */
         } else if (abs(t_ex - t_sx) > 50 && abs(t_ex - t_sx) > abs(t_ey - t_sy) * 2) {
-            if (D.theme == THEME_BRAUN)
-                set_face(D.face + (t_ex < t_sx ? 1 : -1));
-            else
-                set_scene(D.scene + (t_ex < t_sx ? 1 : -1), now);
+            set_face(D.face + (t_ex < t_sx ? 1 : -1));
         } else {
             D.page = before_ambient == PAGE_AMBIENT ? PAGE_START : before_ambient;
             D.trans = 2;
@@ -562,14 +550,13 @@ static void process(char *line) {
         }
         return;
     }
-    if (!strcmp(type, "LOOK")) { /* LOOK|theme|night|face */
-        char *a = field(&save), *b = field(&save), *c = field(&save);
-        if (!a || !b || !c || a[1] || b[1] || c[1] || *a < '0' || *b < '0' || *c < '0')
+    if (!strcmp(type, "LOOK")) { /* LOOK|night|face */
+        char *b = field(&save), *c = field(&save);
+        if (!b || !c || b[1] || c[1] || *b < '0' || *c < '0')
             return;
-        int theme = *a - '0', night = *b - '0', face = *c - '0';
-        if (theme >= THEME_COUNT || night > 1 || face >= BRAUN_FACES)
+        int night = *b - '0', face = *c - '0';
+        if (night > 1 || face >= BRAUN_FACES)
             return;
-        D.theme = theme;
         D.night = night;
         D.face = face;
         dirty = 1;
@@ -668,18 +655,17 @@ static void process(char *line) {
         focus_report();
         return;
     }
-    if (!strcmp(type, "C")) { /* C|minutes|saver|scene|motion|revision */
-        char *a = field(&save), *b = field(&save), *sc = field(&save), *mo = field(&save), *rev = field(&save);
-        if (!a || !b || !sc || !mo || !rev || strlen(rev) > 40)
+    if (!strcmp(type, "C")) { /* C|minutes|saver|motion|revision */
+        char *a = field(&save), *b = field(&save), *mo = field(&save), *rev = field(&save);
+        if (!a || !b || !mo || !rev || strlen(rev) > 40)
             return;
-        int minutes = atoi(a), seconds = atoi(b), scene = atoi(sc);
-        if (minutes < 5 || minutes > 120 || seconds < 0 || seconds > 3600 || scene < 0 || scene >= AMB_SCENES)
+        int minutes = atoi(a), seconds = atoi(b);
+        if (minutes < 5 || minutes > 120 || seconds < 0 || seconds > 3600)
             return;
         preferred_minutes = minutes;
         if (D.f_state == F_READY && D.f_minutes != minutes)
             D.f_minutes = minutes;
         saver_seconds = seconds;
-        D.scene = scene;
         D.reduce_motion = *mo == '1';
         char reply[64];
         snprintf(reply, sizeof reply, "CONFIG %s\n", rev);
@@ -790,8 +776,6 @@ static int animating(uint32_t now) {
                 return 1;
             if (D.fb[i].phase != FB_NONE && now - D.fb[i].since < 6200)
                 return 1; /* to clear the feedback on time */
-            if (!strcmp(D.tiles[i].state, "WORK") && D.online && !D.reduce_motion && D.theme == THEME_GLASS)
-                return 1;
         }
         if (D.toast[0] && (int32_t)(D.toast_until - now) > -100)
             return 1;
@@ -848,10 +832,10 @@ static void tick(uint32_t now) {
         last_poll = now;
         poll_touch(now);
     }
-    /* ambient and transitions at ~33 fps, other motion at 25 fps, static pages only on change;
-       the Braun clock without a sweeping hand only needs its seconds */
+    /* the clock and transitions at ~33 fps, other motion at 25 fps, static pages only on change;
+       the clock without a sweeping hand only needs its seconds */
     uint32_t interval = D.trans || D.page == PAGE_AMBIENT ? 30 : 40;
-    if (!D.trans && D.page == PAGE_AMBIENT && D.theme == THEME_BRAUN && (D.face || D.reduce_motion))
+    if (!D.trans && D.page == PAGE_AMBIENT && (D.face || D.reduce_motion))
         interval = 200;
     if (!D.trans && D.page == PAGE_MUSIC && D.reduce_motion)
         interval = 500; /* only the needle moves */
@@ -864,8 +848,6 @@ static void tick(uint32_t now) {
 static void deck_init(void) {
     memset(&D, 0, sizeof D);
     D.pressed = -1;
-    D.scene = 3;
-    D.theme = THEME_BRAUN; /* the default look until the host sends LOOK|theme|night|face */
     D.f_minutes = preferred_minutes;
     D.session_pages = 1;
     strcpy(D.clock, "--:--");

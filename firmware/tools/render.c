@@ -1,6 +1,6 @@
 /* Renders deck screens with the firmware's own drawing code, 1:1 as seen on the mounted board.
    cc -O2 -I../src render.c -o render && ./render out_dir
-   Nachtglas screens keep their plain names; Braun screens are named braun-day-* and braun-night-*. */
+   Screens are named braun-day-* and braun-night-*. */
 #include "deck.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,7 +10,7 @@
 static uint32_t frame[W * H];
 static uint32_t *surface = frame;
 static Deck D;
-static int look_theme, look_night; /* applied by base() */
+static int look_night; /* applied by base() */
 #include "graphics.inc"
 #include "visual.inc"
 
@@ -98,7 +98,7 @@ static void music(int state, int cover) {
     D.m_art = cover ? 1 : 0;
     snprintf(D.m_title, sizeof D.m_title, "Lichtlinie über der Stadt");
     snprintf(D.m_artist, sizeof D.m_artist, "Kassel Kollektiv");
-    snprintf(D.m_album, sizeof D.m_album, "Nachtglas");
+    snprintf(D.m_album, sizeof D.m_album, "Stadtlicht");
     if (cover)
         music_cover(cover_px, 1);
 }
@@ -106,8 +106,6 @@ static void base(void) {
     memset(&D, 0, sizeof D);
     D.online = 1;
     D.pressed = -1;
-    D.scene = 3;
-    D.theme = look_theme;
     D.night = look_night;
     D.ms = 100000;
     D.f_minutes = 25;
@@ -139,7 +137,6 @@ static void braun(const char *dir, int night) {
     char n[64];
     const char *p = night ? "braun-night" : "braun-day";
 #define SAVE(name) (snprintf(n, sizeof n, "%s-%s", p, name), save(dir, n))
-    look_theme = THEME_BRAUN;
     look_night = night;
     base();
     SAVE("01-start");
@@ -253,104 +250,11 @@ static void braun(const char *dir, int night) {
     D.online = 0;
     SAVE("25-music-offline");
 #undef SAVE
-    look_theme = THEME_GLASS;
-    look_night = 0;
 }
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : ".";
     load_cover();
     braun(dir, 0);
     braun(dir, 1);
-    base();
-    music(M_PLAY, 1);
-    save(dir, "19-music");
-    base();
-    save(dir, "01-start");
-    base();
-    D.pressed = 0;
-    save(dir, "02-start-pressed");
-    base();
-    D.fb[0] = (Feedback){1, D.ms - 300, FB_PENDING, "", ""};
-    save(dir, "03-start-pending");
-    base();
-    D.fb[0] = (Feedback){1, D.ms - 300, FB_OK, "vorne", ""};
-    save(dir, "04-start-ok");
-    base();
-    D.fb[0] = (Feedback){1, D.ms - 300, FB_ERR, "Sitzung beendet", ""};
-    strcpy(D.toast, "Tippen setzt sie in Terminal fort");
-    D.toast_until = D.ms + 4000;
-    save(dir, "05-start-ended");
-    base();
-    D.online = 0;
-    strcpy(D.clock, "09:41");
-    D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac getrennt", ""};
-    strcpy(D.toast, "Mac nicht erreichbar · Kabel prüfen");
-    D.toast_until = D.ms + 4000;
-    save(dir, "06-start-offline");
-    base();
-    tile(3, "", "", "EMPTY", 255, 0, "");
-    save(dir, "07-start-empty");
-    base();
-    D.page = PAGE_FOCUS;
-    D.f_today = 7860;
-    save(dir, "08-focus-choose");
-    base();
-    D.page = PAGE_FOCUS;
-    D.f_state = F_RUNNING;
-    D.f_minutes = 50;
-    D.f_total = 3000;
-    D.f_left = 1934;
-    D.f_today = 5400;
-    D.f_end_known = 1;
-    strcpy(D.f_end, "10:13");
-    save(dir, "09-focus-running");
-    D.pressed = 21;
-    D.f_hold = 600;
-    save(dir, "10-focus-hold");
-    D.pressed = -1;
-    D.f_hold = 0;
-    D.f_state = F_PAUSED;
-    save(dir, "11-focus-paused");
-    base();
-    D.page = PAGE_FOCUS;
-    D.f_state = F_RUNNING;
-    D.f_break = 1;
-    D.f_total = 300;
-    D.f_left = 288;
-    D.f_last = 50;
-    D.f_blocks = 3;
-    save(dir, "12-focus-break");
-    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, "claude");
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
-    D.f_blocks = 4;
-    save(dir, "13-focus-break-quiet");
-    base();
-    D.page = PAGE_SESSIONS;
-    D.bank = 1;
-    D.session_pages = 6;
-    tile(0, "Disco Desk v3", "disco-desk", "WORK", 2, 0, "claude");
-    tile(1, "Codex-Kontingent verbrauchen", "platform", "IDLE", 5, 0, "claude");
-    tile(2, "Druckbild geprüft", "disco-desk", "DONE", 1, 0, "claude");
-    tile(3, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, "codex");
-    save(dir, "07-sessions");
-    base();
-    D.page = PAGE_AMBIENT;
-    save(dir, "15-ambient");
-    D.f_state = F_RUNNING;
-    D.f_total = 1500;
-    D.f_left = 1092;
-    save(dir, "16-ambient-focus");
-    base();
-    D.page = PAGE_AMBIENT;
-    D.scene = 5;
-    D.scene_at = D.ms - 500;
-    save(dir, "17-ambient-named");
-    for (int k = 0; k < 10; k++) {
-        char n[32];
-        D.scene = k;
-        D.scene_at = 0;
-        snprintf(n, sizeof n, "18-scene-%d", k);
-        save(dir, n);
-    }
     return 0;
 }

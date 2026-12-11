@@ -83,11 +83,11 @@ func linkApp(_ link: String) -> String {
     }
 }
 
-/// One frame of the deck as the firmware draws it, in the model's look unless theme, night or face are given.
-@MainActor func renderDeck(_ model: DeskModel, page: DeckPage, ms: UInt32 = 100_000, scene: Int? = nil,
-                           theme: Int? = nil, night: Bool? = nil, face: Int? = nil) -> CGImage? {
+/// One frame of the deck as the firmware draws it, in the model's look unless night or face are given.
+@MainActor func renderDeck(_ model: DeskModel, page: DeckPage, ms: UInt32 = 100_000,
+                           night: Bool? = nil, face: Int? = nil) -> CGImage? {
     deck_preview_reset()
-    deck_preview_theme(Int32(theme ?? model.deckTheme), (night ?? model.night) ? 1 : 0, Int32(face ?? model.face))
+    deck_preview_look((night ?? model.night) ? 1 : 0, Int32(face ?? model.face))
     if page == .sessions {
         let list = Array(model.sessions.prefix(4))
         for i in 0..<4 {
@@ -105,7 +105,7 @@ func linkApp(_ link: String) -> String {
         }
     }
     let clock = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
-    deck_preview_set(deck_preview_page(Int32(page.rawValue)), model.linked ? 1 : 0, clock, Int32(scene ?? model.scene), model.reduceMotion ? 1 : 0, -1)
+    deck_preview_set(deck_preview_page(Int32(page.rawValue)), model.linked ? 1 : 0, clock, model.reduceMotion ? 1 : 0, -1)
     if let f = model.status?.focus {
         let left = f.state == 1 ? max(0, Int((f.endsAt ?? 0) - Date().timeIntervalSince1970)) : f.left
         deck_preview_focus(Int32(f.state), f.isBreak ? 1 : 0, Int32(f.total), Int32(left), Int32(f.minutes), Int32(f.blocks), "")
@@ -121,7 +121,7 @@ func linkApp(_ link: String) -> String {
                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
 }
 
-/// The deck in its glass bezel, live.
+/// The deck in its bezel, live.
 struct DeckPreview: View {
     @ObservedObject var model: DeskModel
     var page: DeckPage
@@ -171,7 +171,7 @@ struct DeskView: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
-        .background(Night(warmth: model.waiting.isEmpty ? 0 : 1))
+        .background(Ground())
         .foregroundStyle(Ink.text)
         .font(Ink.font(13.5))
         .tint(Ink.amber)
@@ -255,24 +255,16 @@ struct Sidebar: View {
     }
 
     private func count(_ n: Int, _ color: Color) -> some View {
-        Text("\(n)").font(Ink.numeral(11.5, 500)).foregroundStyle(Ink.braun ? Ink.onPrimary : Color(hex: 0x1A0E10))
+        Text("\(n)").font(Ink.numeral(11.5, 500)).foregroundStyle(Ink.onPrimary)
             .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18).background(color, in: Capsule())
     }
 }
 
-/// The chosen section: a soft glass plate, on Braun a key standing up from the rail.
+/// The chosen section: a key standing up from the rail.
 private struct SidebarRow: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
-        if !on {
-            content
-        } else if Ink.braun {
-            content.modifier(Key(shape: RoundedRectangle(cornerRadius: 10, style: .continuous)))
-        } else {
-            content
-                .background { RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.white.opacity(0.08)) }
-                .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(.white.opacity(0.08)) }
-        }
+        if on { content.modifier(Key(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))) } else { content }
     }
 }
 
@@ -289,7 +281,7 @@ struct LinkBadge: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glass(16)
+        .panel(16)
     }
 
     private var describe: (String, Color, String) {
@@ -465,6 +457,6 @@ struct ProblemBanner: View {
             PillButton(title: "Zustand", compact: true, action: open)
         }
         .padding(.horizontal, 18).padding(.vertical, 14)
-        .glass(18, tint: Ink.error)
+        .panel(18, tint: Ink.error)
     }
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Darstellung: the look of deck and app, when it turns to night, and where the sun is reckoned.
+/// Darstellung: when deck and app turn to night, and where the sun is reckoned.
 struct LookPane: View {
     @ObservedObject var model: DeskModel
 
@@ -14,7 +14,6 @@ struct LookPane: View {
                         .keyboardShortcut("z")
                 }
             }
-            styleCard
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 22) {
                     DayNightCard(model: model)
@@ -28,22 +27,6 @@ struct LookPane: View {
             }
         }
     }
-
-    private var styleCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            CardTitle("Stil")
-            HStack(alignment: .top, spacing: 16) {
-                DeckThumb(image: renderDeck(model, page: .start, theme: 1), name: "Braun",
-                          detail: "hell am Tag, dunkel in der Nacht", on: model.theme == "braun") { model.setTheme("braun") }
-                    .frame(width: 330).accessibilityLabel("Stil Braun")
-                DeckThumb(image: renderDeck(model, page: .start, theme: 0), name: "Nachtglas",
-                          detail: "dunkles Glas, zehn Szenen", on: model.theme == "nachtglas") { model.setTheme("nachtglas") }
-                    .frame(width: 330).accessibilityLabel("Stil Nachtglas")
-                Spacer(minLength: 0)
-            }
-        }
-        .card(20)
-    }
 }
 
 struct DayNightCard: View {
@@ -54,12 +37,7 @@ struct DayNightCard: View {
         // the host's times belong to the place it reckoned with; after a change they are stale until it writes again
         let sun = a.flatMap { $0.location == model.location.name && !$0.sunrise.isEmpty ? $0 : nil }
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                CardTitle("Tag und Nacht")
-                if model.theme == "nachtglas" {
-                    Text("Nachtglas ist immer dunkel").font(Ink.font(12.5, 470)).foregroundStyle(Ink.dim)
-                }
-            }
+            CardTitle("Tag und Nacht")
             Chips(options: [("auto", "Automatisch"), ("day", "Immer Tag"), ("night", "Immer Nacht")],
                   selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) }))
             if model.appearance == "auto" {
@@ -87,7 +65,7 @@ struct DayNightCard: View {
                 Image(systemName: model.night ? "moon" : "sun.max").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.dim).frame(width: 18)
                 Text(model.night ? "Jetzt Nacht" : "Jetzt Tag").font(Ink.font(13.5, 600))
                 Spacer()
-                Text(model.theme == "nachtglas" ? "Nachtglas" : model.night ? "Braun Nacht" : "Braun Tag")
+                Text(model.night ? "Braun Nacht" : "Braun Tag")
                     .font(Ink.font(12.5, 480)).foregroundStyle(Ink.dim)
             }
         }
@@ -130,7 +108,7 @@ struct PlaceCard: View {
                 Text(model.location.coordinates).font(Ink.numeral(12.5, 400)).foregroundStyle(Ink.dim)
             }
             HStack(spacing: 8) {
-                GlassField(placeholder: "Stadt suchen", text: $model.placeQuery, snapshot: model.snapshot) { model.searchPlaces() }
+                InputField(placeholder: "Stadt suchen", text: $model.placeQuery, snapshot: model.snapshot) { model.searchPlaces() }
                 PillButton(title: model.placeSearching ? "Sucht …" : "Suchen", compact: true) { model.searchPlaces() }
                     .disabled(model.placeQuery.trimmingCharacters(in: .whitespaces).isEmpty || model.placeSearching)
             }
