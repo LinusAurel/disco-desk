@@ -7,13 +7,13 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | Line | Meaning |
 |---|---|
 | `S\|HH:MM\|date\|session_pages` | clock, date text (`Do, 10. Dezember`), number of session pages |
-| `C\|minutes\|saver\|scene\|motion\|revision` | focus default, seconds until the clock, Nachtglas scene, reduce motion, config revision |
+| `C\|minutes\|saver\|motion\|revision` | focus default, seconds until the clock, reduce motion, config revision |
 | `T\|bank\|i\|token\|state\|hue\|icon\|title\|meta` | one tile; bank 0 is the start page, 1+ are session pages; `icon` is the key of its app icon (8 hex digits) or `-` |
 | `I\|key\|n\|base64` | chunk `n` (0–37) of an app icon: 26 × 26 premultiplied RGBA from the top row, 72 bytes per chunk, the last one 40; sent once per key after `HELLO`, before the first `T` that uses it |
 | `R\|token\|ok\|title\|detail` | result of a tap, sent only after the switch was verified |
 | `L\|ms` | latency of the last verified switch |
 | `F\|state\|break\|total\|left\|blocks\|minutes[\|today]` | focus state from the Mac or a restore after a deck restart; `today` is the day's focus in seconds; minutes 5–120, total ≤ 7200 |
-| `LOOK\|theme\|night\|face` | theme 0 Nachtglas, 1 Braun; night 0/1; Braun clock face 0 analog, 1 digits |
+| `LOOK\|night\|face` | night 0/1; clock face 0 analog, 1 digits |
 | `LOCK\|1` / `LOCK\|0` | lock to the clock (taps and `G` ignored, display on) / release; follows the Mac screen lock, repeated every 10 s, only a change acts |
 | `DISPLAY\|0` / `DISPLAY\|1` | panel off until the next touch / on |
 | `MSG\|text` | short message in the header for 10 s |
@@ -38,7 +38,7 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | `BANK\|n` | deck wants the tiles of session page n |
 | `FOCUS\|state\|break\|total\|left\|blocks\|minutes\|today` | focus changed on the deck |
 | `MEDIA\|key` | a player key on the music page: `prev`, `toggle`, `next`, or `play` ("Weiter hören" when Spotify is closed); the host steers Spotify through the helper |
-| `SCENE\|n` / `FACE\|n` | the user swiped the Nachtglas scene / Braun clock face |
+| `FACE\|n` | the user swiped the clock face |
 
 ## Testing from a shell
 

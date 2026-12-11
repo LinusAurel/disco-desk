@@ -65,8 +65,6 @@ DEFAULT_TILES = [
     {"kind": "app", "bundle": BAMBU_APP, "label": "Bambu Studio"},
     {"kind": "app", "bundle": MUSE_APP, "label": "Muse"},
 ]
-SCENES = 10  # 0 Orbit .. 9 Regenglas; the board and the Mac app share this range
-DEFAULT_SCENE = 3
 TITLE_BYTES = 43  # board title buffer is 44 bytes including the terminator
 SHY = "\u00ad"  # soft hyphen: the board shows "-" only where a line breaks
 DND_ON = "Disco Desk Fokus an"
@@ -433,14 +431,6 @@ def ensure_v3():
     return data
 
 
-def valid_scene(value, fallback=DEFAULT_SCENE):
-    with suppress(TypeError, ValueError):
-        if 0 <= int(value) < SCENES:
-            return int(value)
-    return fallback
-
-
-THEMES = ("nachtglas", "braun")
 FACES = 2
 DEFAULT_LOCATION = {"name": "Berlin", "lat": 52.52, "lon": 13.405}
 
@@ -483,7 +473,6 @@ def sun_times(day, lat, lon):
 def appearance(config, now=None):
     """The look the deck should show right now, from the user's settings."""
     now = now or dt.datetime.now()
-    theme = config.get("theme") if config.get("theme") in THEMES else "braun"
     setting = (
         config.get("appearance")
         if config.get("appearance") in ("auto", "day", "night")
@@ -511,7 +500,6 @@ def appearance(config, now=None):
     except (TypeError, ValueError):
         face = 0
     return {
-        "theme": theme,
         "setting": setting,
         "night": night,
         "face": face,
@@ -973,7 +961,7 @@ class Deck:
         self.music = spotify.Music(ask_agent)
         self.art_job = None  # (slot, id, w, h, pixels, offset) being written to the board
         self.last_art = None  # (id, w, h, pixels), sent again after a board restart
-        self.theme_line = ""
+        self.look_line = ""
         self.look = None
         self.locked = None
         self.dnd.active = bool(self.state.get("dndActive"))  # survives a host restart
@@ -1071,7 +1059,6 @@ class Deck:
                     "C",
                     str(setting(c, "focusMinutes", 25, 5, 120)),
                     str(setting(c, "saverSeconds", 120, 0, 3600)),
-                    str(valid_scene(c.get("scene"))),
                     "1" if c.get("reduceMotion") else "0",
                     str(c.get("revision", ""))[:40],
                 ]
@@ -1151,16 +1138,16 @@ class Deck:
             self.locked = locked
             self.send(f"LOCK|{int(locked)}")
 
-    def push_theme(self, force=False):
+    def push_look(self, force=False):
         look = appearance(self.config)
-        line = f"LOOK|{THEMES.index(look['theme'])}|{int(look['night'])}|{look['face']}"
-        if force or line != self.theme_line:
-            self.theme_line = line
+        line = f"LOOK|{int(look['night'])}|{look['face']}"
+        if force or line != self.look_line:
+            self.look_line = line
             self.send(line)
         self.look = look
 
     def on_face(self, parts):
-        """The user swiped the Braun clock face on the deck: save it, no echo."""
+        """The user swiped the clock face on the deck: save it, no echo."""
         with suppress(TypeError, ValueError):
             face = int(parts[1])
             if not 0 <= face < FACES:
@@ -1172,21 +1159,7 @@ class Deck:
             self.config = data
             with suppress(OSError):
                 self.config_mtime = (CONFIG / "deck.json").stat().st_mtime
-            self.push_theme()  # keeps theme_line in step, sends nothing new
-
-    def on_scene(self, parts):
-        """The user changed the ambient scene on the deck: keep deck.json in step, no echo."""
-        scene = valid_scene(parts[1], None)
-        if scene is None:
-            return
-        data = settings() or self.config
-        if data.get("scene") != scene:
-            data["scene"] = scene  # revision stays: the board already runs this scene
-            write_json(CONFIG / "deck.json", data)
-        self.config = data
-        # remember our own write so the config watcher does not push it back to the board
-        with suppress(OSError):
-            self.config_mtime = (CONFIG / "deck.json").stat().st_mtime
+            self.push_look()  # keeps look_line in step, sends nothing new
 
     def dnd_wanted(self):
         f = self.state.get("focus") or {}
@@ -1369,8 +1342,6 @@ class Deck:
             if key in self.icon_px and time.monotonic() - self.icon_asked.get(key, 0) > 2:
                 self.icon_asked[key] = time.monotonic()
                 self.push_icon(key, self.icon_px[key])
-        elif kind == "SCENE" and len(parts) >= 2:
-            self.on_scene(parts)
         elif kind == "MEDIA" and len(parts) >= 2:
             self.music.command(parts[1])
         elif kind == "FACE" and len(parts) >= 2:
@@ -1397,7 +1368,7 @@ class Deck:
             if line:
                 self.handle(line)
         self.push_config()
-        self.push_theme(force=True)
+        self.push_look(force=True)
         self.push_lock(force=True)
         self.push_status()
         self.bank = 0
@@ -1596,7 +1567,7 @@ class Deck:
             if now - last_status > 2:
                 last_status = now
                 self.push_status()
-                self.push_theme()
+                self.push_look()
                 self.dnd_tick()
             if now - last_refresh > 3:
                 last_refresh = now

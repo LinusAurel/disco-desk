@@ -6,8 +6,7 @@
 enum { PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_MUSIC, PAGE_AMBIENT, PAGE_COUNT };
 enum { FB_NONE, FB_PENDING, FB_OK, FB_ERR, FB_OFFLINE };
 enum { F_READY, F_RUNNING, F_PAUSED, F_DONE };
-enum { THEME_GLASS, THEME_BRAUN, THEME_COUNT };
-#define BRAUN_FACES 2 /* clock faces of the Braun theme: 0 hands, 1 digits */
+#define BRAUN_FACES 2 /* clock faces: 0 hands, 1 digits */
 #define ICON_PX 26 /* app icons on the tiles, square */
 enum { M_OFF, M_STOP, M_PAUSE, M_PLAY }; /* Spotify: closed, nothing loaded, paused, playing */
 #define M_COVER 200 /* album cover on the music page, square, RGB565 */
@@ -31,7 +30,7 @@ typedef struct {
 typedef struct {
     Tile tiles[4];
     Feedback fb[4];
-    int page, bank, session_pages, online, pressed, scene, reduce_motion;
+    int page, bank, session_pages, online, pressed, reduce_motion;
     char clock[6], date[32], toast[64];
     uint32_t toast_until;
     int cpu, last_ms;
@@ -39,8 +38,7 @@ typedef struct {
     /* focus block, all in seconds */
     int f_state, f_break, f_total, f_left, f_minutes, f_hold, f_blocks, f_end_known;
     int f_today, f_last; /* focused seconds today; minutes of the block that just ended */
-    uint32_t scene_at;   /* when the scene last changed on the deck, to name it briefly */
-    int theme, night, face; /* look: THEME_*, night palette (Braun only), Braun clock face */
+    int night, face; /* look: night palette, clock face */
     char f_end[6];
     /* animation: ms clock, transition start and kind (0 none, 1 to ambient, 2 wake) */
     uint32_t ms, trans_start;

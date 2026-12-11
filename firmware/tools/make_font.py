@@ -23,7 +23,7 @@ FACES = [  # (size, glyph set, width axis, weight axis)
     (46, NUM, 125, 260),
     (62, NUM, 125, 220),
     (76, NUM, 125, 200),
-    # Braun theme: one text weight for headers and keys, numerals in a narrower, lighter cut
+    # Braun look: one text weight for headers and keys, numerals in a narrower, lighter cut
     (14, TEXT, 100, 600),
     (22, NUM, 112, 400),
     (32, NUM, 112, 300),

@@ -150,11 +150,11 @@ struct MenuBarMenu: View {
 
 /// Renders each pane offscreen to PNG at 2x, for reviews without screen access.
 /// Variants put the panes into states that are rare in daily use (running block, missing setup, offline).
-/// `--look glass|braunDay|braunNight|all` renders in that look (all: each, with a suffix); default is deck.json's.
+/// `--look braunDay|braunNight|all` renders in that look (all: each, with a suffix); default is deck.json's.
 @MainActor enum Snapshot {
     static func run(to folder: String) {
         let arg = CommandLine.arguments.firstIndex(of: "--look").flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
-        let looks: [Look?] = arg == "all" ? [.braunDay, .braunNight, .glass] : [arg.flatMap(Look.init(rawValue:))]
+        let looks: [Look?] = arg == "all" ? [.braunDay, .braunNight] : [arg.flatMap(Look.init(rawValue:))]
         for look in looks { run(to: folder, look: look, suffix: arg == "all" ? "-" + (look?.file ?? "") : "") }
     }
 
@@ -177,9 +177,8 @@ struct MenuBarMenu: View {
             m.permissions = permissions
             m.status?.updated = Date().timeIntervalSince1970
             switch look {
-            case .glass: m.theme = "nachtglas"
-            case .braunDay: m.theme = "braun"; m.appearance = "day"
-            case .braunNight: m.theme = "braun"; m.appearance = "night"
+            case .braunDay: m.appearance = "day"
+            case .braunNight: m.appearance = "night"
             case nil: break
             }
             return m
@@ -240,9 +239,9 @@ struct MenuBarMenu: View {
             // auto, with sun times as the host reports them
             let m = fresh()
             m.section = .look
-            if m.theme == "braun" { m.appearance = "auto" }
+            m.appearance = "auto"
             m.location = .berlin
-            m.status?.appearance = LiveAppearance(theme: m.theme, setting: "auto", sunrise: "08:11", sunset: "15:53",
+            m.status?.appearance = LiveAppearance(setting: "auto", sunrise: "08:11", sunset: "15:53",
                                                   location: "Berlin", night: look == .braunNight)
             shots.append(("darstellung-auto", m))
         }
