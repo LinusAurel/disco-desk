@@ -250,11 +250,10 @@ struct LinkBadge: View {
 
     private var describe: (String, Color, String) {
         if !model.hostAlive { return ("Hostdienst antwortet nicht", Ink.error, "Zustand › Neu starten") }
-        let version = model.status?.firmware.map { "Firmware \($0)" } ?? ""
         switch model.sync {
         case .offline: return ("Deck getrennt", Ink.error, "USB-Kabel prüfen")
         case .saving, .pending: return ("Deck verbunden", Ink.cool, "Überträgt …")
-        case .board: return ("Deck verbunden", Ink.mint, version)
+        case .board: return ("Deck verbunden", Ink.mint, "")
         }
     }
 }
@@ -306,11 +305,7 @@ struct OverviewPane: View {
                 }
             }
             if let s, s.ok {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(s.ms)").font(Ink.numeral(34, 230))
-                    Text("ms").font(Ink.font(14, 500)).foregroundStyle(Ink.dim)
-                }
-                Text(clean(s.title)).font(Ink.font(13.5, 520)).lineLimit(1)
+                Text(clean(s.title)).font(Ink.font(20, 620)).lineLimit(2).padding(.top, 4)
             } else if let s {
                 Text(s.title.isEmpty ? "Fehlgeschlagen" : s.title).font(Ink.font(20, 620)).foregroundStyle(Ink.error).padding(.top, 4)
                 Text(s.detail).font(Ink.font(13, 480)).foregroundStyle(Ink.dim).lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -418,7 +413,8 @@ struct ProblemBanner: View {
             Image(systemName: "exclamationmark.circle.fill").font(.system(size: 18)).foregroundStyle(Ink.error)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Ink.font(14, 600))
-                Text([item.detail, more > 0 ? "+\(more) weitere" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim).lineLimit(2)
+                let sub = [item.detail, more > 0 ? "+\(more) weitere" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                if !sub.isEmpty { Text(sub).font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim).lineLimit(2) }
             }
             Spacer()
             if let fix = item.fix { PillButton(title: fix.title, primary: true, compact: true, action: fix.action) }
