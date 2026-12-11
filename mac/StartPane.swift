@@ -236,8 +236,6 @@ struct TileInspector: View {
                     }
                 }
             }
-            Text("⌥1–4 wählt eine Kachel · ⌘← ⌘→ verschiebt · ⌘T testet · ⌘Z nimmt zurück")
-                .font(Ink.font(11.5, 460)).foregroundStyle(Ink.dim)
         }
         .card(20)
     }
@@ -250,10 +248,7 @@ struct TargetPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                CardTitle("Ziele")
-                Text("Klick legt auf Kachel \(model.selected + 1)").font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim)
-            }
+            CardTitle("Ziele")
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Ink.dim)
                 if model.snapshot {

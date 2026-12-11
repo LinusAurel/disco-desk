@@ -31,11 +31,7 @@ struct LookPane: View {
 
     private var styleCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                CardTitle("Stil")
-                Spacer()
-                Text("Gilt für Deck und App").font(Ink.font(12, 460)).foregroundStyle(Ink.dim)
-            }
+            CardTitle("Stil")
             HStack(alignment: .top, spacing: 16) {
                 DeckThumb(image: renderDeck(model, page: .start, theme: 1), name: "Braun",
                           detail: "hell am Tag, dunkel in der Nacht", on: model.theme == "braun") { model.setTheme("braun") }

@@ -549,12 +549,11 @@ let dndOff = "Disco Desk Fokus aus"
                     return
                 }
                 let ok = reply["ok"] as? Bool ?? false
-                let ms = reply["total"] as? Int ?? reply["ms"] as? Int ?? 0
                 let window = (reply["window"] as? String ?? "").replacingOccurrences(of: #"\s*\(via [^)]*\)$"#, with: "", options: .regularExpression)
                 self.testOK = ok
                 self.testResult = ok
-                    ? "Vorn: \(window.isEmpty ? (reply["title"] as? String ?? "") : window) · \(ms) ms"
-                    : [reply["title"] as? String ?? "Fehlgeschlagen", reply["detail"] as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " – ")
+                    ? "Vorn: \(window.isEmpty ? (reply["title"] as? String ?? "") : window)"
+                    : [reply["title"] as? String ?? "Fehlgeschlagen", reply["detail"] as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
             }
         }
     }

@@ -30,7 +30,7 @@ struct HealthItem: Identifiable {
         if model.hostAlive {
             if s?.online == true {
                 list.append(HealthItem(id: "deck", level: .ok, title: "Deck verbunden",
-                                       detail: s?.firmware.map { "Firmware \($0)" } ?? ""))
+                                       detail: ""))
             } else {
                 list.append(HealthItem(id: "deck", level: .problem, title: "Deck getrennt",
                                        detail: "USB-Kabel prüfen",
@@ -116,26 +116,9 @@ struct HealthPane: View {
             }
             .padding(.horizontal, 20).padding(.vertical, 6)
             .glass()
-            facts
         }
     }
 
-    private var facts: some View {
-        let s = model.status
-        return HStack(spacing: 14) {
-            fact("Firmware", s?.firmware ?? "–")
-            fact("Letzter Wechsel", s?.lastSwitch.map { $0.ok ? "\($0.ms) ms" : "fehlgeschlagen" } ?? "–")
-            fact("Mac-App", (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "–")
-        }
-    }
-
-    private func fact(_ k: String, _ v: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(k).font(Ink.font(12.5, 480)).foregroundStyle(Ink.dim)
-            Text(v).font(Ink.numeral(24, 260))
-        }
-        .card(18)
-    }
 }
 
 struct HealthRow: View {
