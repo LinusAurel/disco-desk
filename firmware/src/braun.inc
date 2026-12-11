@@ -322,7 +322,7 @@ static void b_top(const char *left, int lamp, unsigned lamp_col, const char *lab
         b_fit(32, 22, D.toast, 14, bp->ink, right - 32);
     } else if (!D.online) {
         b_lamp(20, 17, bp->off);
-        b_text(32, 22, "offline", 14, bp->grey);
+        b_text(32, 22, "getrennt", 14, bp->grey);
     } else if (lamp) {
         b_lamp(20, 17, lamp_col);
         b_fit(32, 22, left, 14, bp->ink, right - 32);
@@ -561,7 +561,7 @@ static void b_focus_run(void) {
         snprintf(v, sizeof v, "Fokus %d min", (D.f_total + 30) / 60);
         b_top(v, 1, bp->sig, label, 0);
     } else {
-        snprintf(v, sizeof v, "Fokus %d min · pausiert", (D.f_total + 30) / 60);
+        snprintf(v, sizeof v, "Fokus %d min · angehalten", (D.f_total + 30) / 60);
         b_top(v, 1, bp->off, label, 0);
     }
     char t[12];
@@ -585,7 +585,7 @@ static void b_focus_run(void) {
     int px = B_X0, fx = B_X0 + B_TW + B_GAP, mid = B_PILL_Y + 26;
     if (D.pressed == ID_PAUSE)
         b_pressed(px, B_PILL_Y, B_TW, B_PILL_H, B_PILL_H / 2);
-    b_text_c(px + B_TW / 2, mid, running ? "Pause" : "Weiter", 14, bp->ink);
+    b_text_c(px + B_TW / 2, mid, running ? "Anhalten" : "Weiter", 14, bp->ink);
     int down = D.pressed == ID_FINISH;
     if (down) {
         b_pressed(fx, B_PILL_Y, B_TW, B_PILL_H, B_PILL_H / 2);
@@ -710,7 +710,7 @@ static void b_clock_focus(int two_lines) {
     if (ui_focus_active() && !D.f_break) {
         int run = D.f_state == F_RUNNING;
         ui_mmss(v, sizeof v, D.f_left);
-        const char *w = run ? "fokus" : "pausiert";
+        const char *w = run ? "fokus" : "angehalten";
         if (two_lines) {
             int lw = tw(w, 13);
             b_text_r(r, 234, w, 13, bp->grey);
@@ -730,7 +730,7 @@ static void b_clock_focus(int two_lines) {
 static void b_offline_mark(void) {
     if (!D.online) {
         b_lamp(20, 17, bp->off);
-        b_text(32, 22, "offline", 13, bp->grey);
+        b_text(32, 22, "getrennt", 13, bp->grey);
     }
 }
 static void b_clock_hands(void) {

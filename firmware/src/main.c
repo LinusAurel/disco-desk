@@ -239,12 +239,12 @@ static void tap_tile(int i, uint32_t now) {
     Tile *t = &D.tiles[i];
     Feedback *f = &D.fb[i];
     if (!D.online) {
-        *f = (Feedback){t->token, now, FB_OFFLINE, "Mac nicht verbunden", ""};
-        toast("Mac nicht erreichbar · Kabel prüfen", now);
+        *f = (Feedback){t->token, now, FB_OFFLINE, "Mac getrennt", ""};
+        toast("Mac getrennt · Kabel prüfen", now);
         return;
     }
     if (!strcmp(t->state, "EMPTY") || !t->token) {
-        toast("Am Mac im Deck-Editor belegen", now);
+        toast("Am Mac belegen", now);
         return;
     }
     static uint32_t last[4];
@@ -730,7 +730,7 @@ static void tick(uint32_t now) {
         D.online = 0;
         for (int i = 0; i < 4; i++)
             if (D.fb[i].phase == FB_PENDING)
-                D.fb[i] = (Feedback){D.fb[i].token, now, FB_OFFLINE, "Mac nicht verbunden", ""};
+                D.fb[i] = (Feedback){D.fb[i].token, now, FB_OFFLINE, "Mac getrennt", ""};
         dirty = 1;
     }
     for (int i = 0; i < 4; i++)
@@ -738,7 +738,7 @@ static void tick(uint32_t now) {
             D.fb[i].phase = FB_ERR;
             D.fb[i].since = now;
             strcpy(D.fb[i].title, "Keine Antwort");
-            toast("Mac antwortet nicht · Disco Desk am Mac öffnen", now);
+            toast("Mac antwortet nicht", now);
             dirty = 1;
         }
     focus_tick(now);
