@@ -64,7 +64,7 @@ func linkApp(_ link: String) -> String {
         if let s = pool.max(by: { (rank[$0.state] ?? 0) < (rank[$1.state] ?? 0) }) {
             return PreviewTile(title: spec.label.isEmpty ? s.title : spec.label, meta: s.project, state: s.state, hue: 0, app: s.app)
         }
-        return PreviewTile(title: spec.source == "codex" ? "Codex" : "Claude", meta: "Keine offene Sitzung", state: "IDLE", hue: 255,
+        return PreviewTile(title: spec.source == "codex" ? "Codex" : "Claude", meta: "keine offene Sitzung", state: "IDLE", hue: 255,
                            app: spec.source == "codex" ? codexApp : claudeApp)
     case "session":
         let s = sessions.first { $0.id == spec.session }

@@ -23,7 +23,7 @@ App, Deck und Meldungen benutzen dieselben Wörter:
 | Kachel, Ziel | Feld auf der Startseite und was es öffnet (Sitzung, App, Kurzbefehl, Link) |
 | Block | eine Fokuseinheit; „anhalten“ und „weiter“ unterbrechen ihn |
 | Pause | nur die kurze Erholung nach einem Block |
-| Wartet · Arbeitet · Fertig | Zustand einer Sitzung, in dieser Rangfolge |
+| wartet · arbeitet · fertig | Zustand einer Sitzung, in dieser Rangfolge |
 | Musik | die Seite mit dem, was Spotify am Mac spielt: Cover, Titel, Zeitskala, Zurück, Wiedergabe/Pause, Weiter |
 | Cover | das Albumbild auf der Musikseite; kommt nur über die Debug-Verbindung (ST-LINK) aufs Deck |
 | Einstellungspfade | mit „›“, z. B. „Automation › Terminal“ |

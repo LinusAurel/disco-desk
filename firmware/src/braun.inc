@@ -240,7 +240,7 @@ static void b_top(const char *left, int lamp, unsigned lamp_col, const char *lab
         b_fit(32, 22, D.toast, 14, bp->ink, right - 32);
     } else if (!D.online) {
         b_lamp(20, 17, bp->off);
-        b_text(32, 22, "Getrennt", 14, bp->grey);
+        b_text(32, 22, "getrennt", 14, bp->grey);
     } else if (lamp) {
         b_lamp(20, 17, lamp_col);
         b_fit(32, 22, left, 14, bp->ink, right - 32);
@@ -334,8 +334,8 @@ static void b_tile(int i) {
     if (b_empty(i)) {
         if (D.pressed == i)
             b_pressed(x, y, B_TW, B_TH, B_R);
-        b_text(x + pad, y + 30, "Frei", 14, bp->grey);
-        b_text(x + pad, base, "Am Mac belegen", 13, bp->grey);
+        b_text(x + pad, y + 30, "frei", 14, bp->grey);
+        b_text(x + pad, base, "am Mac belegen", 13, bp->grey);
         return;
     }
     if (D.pressed == i)
@@ -559,8 +559,8 @@ static void b_focus_break(void) {
             int title_w = has_icon ? w - 14 - B_ICON_IN - ICON_PX - 8 : w - 44;
             ui_wrap(x + 14, y + 26 - b_asc(16), D.tiles[ti].title, 16, bp->ink, title_w, 19);
             if (!b_feedback(ti, x + 14, y + h - 14, w - 28)) {
-                b_text(x + 14, y + h - 14, "Hat gewartet", 13, bp->grey);
-                b_text_r(x + w - 14, y + h - 14, "Holen", 14, bp->ink);
+                b_text(x + 14, y + h - 14, "hat gewartet", 13, bp->grey);
+                b_text_r(x + w - 14, y + h - 14, "holen", 14, bp->ink);
             }
         }
     } else {
@@ -630,7 +630,7 @@ static void b_clock_focus(int two_lines) {
     if (ui_focus_active() && !D.f_break) {
         int run = D.f_state == F_RUNNING;
         ui_mmss(v, sizeof v, D.f_left);
-        const char *w = run ? "Fokus" : "Angehalten";
+        const char *w = run ? "Fokus" : "angehalten";
         if (two_lines) {
             int lw = tw(w, 13);
             b_text_r(r, 234, w, 13, bp->grey);
@@ -650,7 +650,7 @@ static void b_clock_focus(int two_lines) {
 static void b_offline_mark(void) {
     if (!D.online) {
         b_lamp(20, 17, bp->off);
-        b_text(32, 22, "Getrennt", 13, bp->grey);
+        b_text(32, 22, "getrennt", 13, bp->grey);
     }
 }
 static void b_clock_hands(void) {
