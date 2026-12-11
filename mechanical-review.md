@@ -91,7 +91,7 @@ Die Aussagen in PRINT.md „druckfrei“, „Ausbau durch die Bodenfuge“ und �
 
 ## Geprüfte Artefakte
 
-- Gelesen und ausgewertet: `versions/straight-back/desk-console.scad`, `versions/straight-back/PRINT.md`, `variants/triangle/triangle.scad`, `variants/triangle/README`.
-- Nur festgestellt, dass sie existieren, nicht inhaltlich geprüft: alle STL- und 3MF-Dateien (H2C-Profile, Slicer-Einstellungen), `desk-console-preview.png`, `engraving.png`, `control-insert-concept.png`, die `desk-console.scad` und `PRINT.md` im Repo-Hauptverzeichnis.
+- Gelesen und ausgewertet: `versions/straight-back/desk-console.scad`, `versions/straight-back/PRINT.md`, `variants/triangle/triangle.scad`, `variants/triangle/README.md`.
+- Nur festgestellt, dass sie existieren, nicht inhaltlich geprüft: alle STL- und 3MF-Dateien (H2C-Profile, Slicer-Einstellungen), `desk-console-preview.png`, `engraving.png`, `control-insert-concept.png`.
 
 Keine Dateien wurden geändert.
