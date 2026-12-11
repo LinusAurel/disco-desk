@@ -24,19 +24,19 @@ static int ui_eq(const char *a, const char *b) {
 }
 static const char *ui_state_word(const char *s) {
     if (ui_eq(s, "WAIT"))
-        return "wartet";
+        return "Wartet";
     if (ui_eq(s, "WORK"))
-        return "arbeitet";
+        return "Arbeitet";
     if (ui_eq(s, "DONE"))
-        return "fertig";
+        return "Fertig";
     if (ui_eq(s, "ENDED"))
-        return "beendet";
+        return "Beendet";
     if (ui_eq(s, "APP"))
-        return "läuft";
+        return "Läuft";
     if (ui_eq(s, "OFF"))
-        return "aus";
+        return "Aus";
     if (ui_eq(s, "IDLE"))
-        return "bereit";
+        return "Bereit";
     return "";
 }
 static int ui_motion(void) { return !D.reduce_motion; }
