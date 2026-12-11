@@ -8,7 +8,7 @@ enum { FB_NONE, FB_PENDING, FB_OK, FB_ERR, FB_OFFLINE };
 enum { F_READY, F_RUNNING, F_PAUSED, F_DONE };
 enum { THEME_GLASS, THEME_BRAUN, THEME_COUNT };
 #define BRAUN_FACES 2 /* clock faces of the Braun theme: 0 hands, 1 digits */
-enum { ICON_TERMINAL, ICON_DESKTOP, ICON_CODEX, ICON_APP, ICON_SHORTCUT, ICON_LINK, ICON_EMPTY };
+#define ICON_PX 26 /* app icons on the tiles, square */
 
 typedef struct {
     char title[44]; /* UTF-8 */
@@ -16,7 +16,7 @@ typedef struct {
     char state[8]; /* WAIT WORK DONE IDLE ENDED APP OFF EMPTY */
     uint8_t hue;   /* session colour 0..7, 255 for none */
     uint8_t keep;  /* byte where the distinguishing part of the title starts */
-    uint8_t icon;
+    char icon[9]; /* key of the app icon, 8 hex digits; empty for none */
     uint32_t token;
 } Tile;
 

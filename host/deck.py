@@ -5,6 +5,7 @@ Disco Desk agent (which owns the macOS permissions and verifies the switch) and 
 """
 
 import argparse
+import base64
 import ctypes
 import ctypes.util
 import datetime as dt
@@ -38,6 +39,11 @@ try:
 except ImportError:  # optional: without it titles simply are not hyphenated
     pyphen = None
 
+try:
+    import AppKit
+except ImportError:  # optional: without it the tiles show their state lamp instead of the app icon
+    AppKit = None
+
 HOME = Path.home()
 CONFIG = HOME / "Library/Application Support/DiscoDesk"
 AGENT_SOCK = CONFIG / "agent.sock"
@@ -46,16 +52,10 @@ CLAUDE_APP = "com.anthropic.claudefordesktop"
 CODEX_APP = "com.openai.codex"
 MUSE_APP = "com.meta.endo"
 BAMBU_APP = "com.bambulab.bambu-studio"
+SHORTCUTS_APP = "com.apple.shortcuts"
+ICON_PX = 26  # firmware/src/deck.h
+ICON_CHUNK = 72  # bytes per I line, firmware/src/icons.inc
 PRIORITY = {"WAIT": 3, "WORK": 2, "DONE": 1, "IDLE": 0, "ENDED": -1}
-ICON = {
-    "terminal": 0,
-    "desktop": 1,
-    "codex": 2,
-    "app": 3,
-    "shortcut": 4,
-    "url": 5,
-    "empty": 6,
-}
 DEFAULT_TILES = [
     {"kind": "recent", "source": "claude"},
     {"kind": "recent", "source": "codex"},
@@ -273,7 +273,7 @@ def codex_sessions():
                 "state": state,
                 "stamp": stamp,
                 "started": float(created or 0),
-                "icon": "codex",
+                "app": CODEX_APP,
                 "action": {
                     "kind": "url",
                     "target": "codex://threads/" + thread,
@@ -328,10 +328,10 @@ def claude_sessions(seen):
             "state": state,
             "stamp": stamp,
             "started": float(d.get("startedAt") or 0) / 1000,
+            "app": CLAUDE_APP,
         }
         if desktop:
             host = d.get("hostSessionId") or ""
-            item["icon"] = "desktop"
             item["action"] = (
                 {"kind": "desktop", "target": host}
                 if host.startswith("local_")
@@ -339,7 +339,6 @@ def claude_sessions(seen):
             )
         else:
             tty = tty_of(pid)
-            item["icon"] = "terminal"
             item["action"] = {
                 "kind": "terminal",
                 "target": tty,
@@ -370,7 +369,7 @@ def claude_sessions(seen):
                 "state": "ENDED",
                 "stamp": info["last"],
                 "started": info["started"],
-                "icon": "terminal",
+                "app": CLAUDE_APP,
                 "action": {"kind": "resume", "target": sid, "cwd": info["cwd"]},
             }
         )
@@ -619,6 +618,58 @@ class FocusMode:
             self.working = False
 
 
+def _draw_icon(path):
+    image = AppKit.NSWorkspace.sharedWorkspace().iconForFile_(path)
+    rep = AppKit.NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
+        None, ICON_PX, ICON_PX, 8, 4, True, False, AppKit.NSDeviceRGBColorSpace, ICON_PX * 4, 32
+    )
+    AppKit.NSGraphicsContext.saveGraphicsState()
+    try:
+        ctx = AppKit.NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep)
+        AppKit.NSGraphicsContext.setCurrentContext_(ctx)
+        ctx.setImageInterpolation_(AppKit.NSImageInterpolationHigh)
+        image.drawInRect_fromRect_operation_fraction_(
+            AppKit.NSMakeRect(0, 0, ICON_PX, ICON_PX),
+            AppKit.NSZeroRect,
+            AppKit.NSCompositingOperationCopy,
+            1.0,
+        )
+        ctx.flushGraphics()
+    finally:
+        AppKit.NSGraphicsContext.restoreGraphicsState()
+    return bytes(rep.bitmapData())[: ICON_PX * ICON_PX * 4]
+
+
+@lru_cache(maxsize=64)
+def app_icon(bundle):
+    """(key, pixels) of an app's icon at ICON_PX, premultiplied RGBA from the top row, or None."""
+    if not AppKit or not bundle:
+        return None
+    try:
+        url = AppKit.NSWorkspace.sharedWorkspace().URLForApplicationWithBundleIdentifier_(bundle)
+        if url is None:
+            return None
+        px = _draw_icon(url.path())
+    except Exception as e:  # noqa: BLE001 - an icon is decoration; never let it stop the tiles
+        log(f"icon {bundle}: {e}")
+        return None
+    return f"{zlib.crc32(px):08x}", px
+
+
+@lru_cache(maxsize=64)
+def url_app(url):
+    """Bundle id of the app that opens this link, or ''."""
+    if not AppKit or not url:
+        return ""
+    with suppress(Exception):
+        app = AppKit.NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(
+            AppKit.NSURL.URLWithString_(url)
+        )
+        if app is not None:
+            return AppKit.NSBundle.bundleWithURL_(app).bundleIdentifier() or ""
+    return ""
+
+
 def bambu_recent():
     """Most recent Bambu Studio project; opened only when Bambu is not running yet."""
     path = HOME / "Library/Application Support/BambuStudio/BambuStudio.conf"
@@ -686,7 +737,7 @@ class Model:
             "meta": s["meta"],
             "state": s["state"],
             "hue": hue(s["id"]),
-            "icon": s["icon"],
+            "app": s["app"],
             "action": s["action"],
             "id": s["id"],
         }
@@ -703,7 +754,7 @@ class Model:
                 "meta": "keine offene Sitzung",
                 "state": "IDLE",
                 "hue": 255,
-                "icon": "app",
+                "app": app,
                 "action": {"kind": "app", "target": app},
                 "id": "app:" + app,
             }
@@ -732,7 +783,9 @@ class Model:
                 "meta": "nicht gefunden",
                 "state": "ENDED",
                 "hue": 255,
-                "icon": "terminal",
+                "app": CODEX_APP
+                if str(spec.get("id", "")).startswith("codex:")
+                else CLAUDE_APP,
                 "action": None,
                 "id": spec.get("id", ""),
             }
@@ -757,7 +810,7 @@ class Model:
                 "meta": spec.get("meta") or meta,
                 "state": state,
                 "hue": 255,
-                "icon": "app",
+                "app": bundle,
                 "action": action,
                 "id": "app:" + bundle,
             }
@@ -767,7 +820,7 @@ class Model:
                 "meta": "Kurzbefehl",
                 "state": "IDLE",
                 "hue": 255,
-                "icon": "shortcut",
+                "app": SHORTCUTS_APP,
                 "action": {"kind": "shortcut", "target": spec.get("name", "")},
                 "id": "shortcut:" + spec.get("name", ""),
             }
@@ -777,7 +830,7 @@ class Model:
                 "meta": spec.get("meta", ""),
                 "state": "IDLE",
                 "hue": 255,
-                "icon": "url",
+                "app": url_app(spec.get("url", "")),
                 "action": {"kind": "url", "target": spec.get("url", "")},
                 "id": "url:" + spec.get("url", ""),
             }
@@ -786,7 +839,7 @@ class Model:
             "meta": "",
             "state": "EMPTY",
             "hue": 255,
-            "icon": "empty",
+            "app": "",
             "action": None,
             "id": "",
         }
@@ -901,6 +954,9 @@ class Deck:
         self.tokens = {}  # (bank, slot) -> (tile id, token)
         self.targets = {}  # token -> action
         self.sent = {}
+        self.icons_sent = set()  # icon keys the board has since its last start
+        self.icon_px = {}  # key -> pixels, to answer ICON requests
+        self.icon_asked = {}  # key -> when the board last asked
         self.next_token = int(time.time()) % 100000 * 10
         self.results = queue.Queue()
         self.commands = queue.Queue()
@@ -956,11 +1012,29 @@ class Deck:
             self.targets[current[1]] = tile["action"]
         return current[1] if tile["action"] else 0
 
+    def push_icon(self, key, px):
+        """Sends an icon in I lines; the board keeps a few and asks again (ICON|key) for one it dropped."""
+        for n in range(0, len(px), ICON_CHUNK):
+            data = base64.b64encode(px[n : n + ICON_CHUNK]).decode()
+            self.send(f"I|{key}|{n // ICON_CHUNK}|{data}")
+        self.icons_sent.add(key)
+
+    def icon_key(self, tile):
+        icon = app_icon(tile.get("app", ""))
+        if not icon:
+            return ""
+        key, px = icon
+        self.icon_px[key] = px
+        if key not in self.icons_sent:
+            self.push_icon(key, px)
+        return key
+
     def push_tiles(self, force=False):
         tiles = self.model.bank(self.bank, self.config)
         self.current_tiles = tiles
         for i, t in enumerate(tiles):
             token = self.token_for(self.bank, i, t)
+            t["iconKey"] = self.icon_key(t)
             line = "|".join(
                 [
                     "T",
@@ -969,7 +1043,7 @@ class Deck:
                     str(token),
                     t["state"],
                     str(t["hue"]),
-                    str(ICON[t["icon"]]),
+                    t["iconKey"] or "-",
                     board_title(t["title"]),
                     clean(t["meta"], 35),
                 ]
@@ -1254,7 +1328,7 @@ class Deck:
             "tiles": [
                 # exactly what the board draws, so the Mac preview matches it
                 {
-                    **{k: t[k] for k in ("state", "hue", "icon")},
+                    **{k: t[k] for k in ("state", "hue", "app")},
                     "title": clean(t["title"], 40),
                     "boardTitle": board_title(t["title"]),  # with soft hyphens, as sent
                     "meta": clean(t["meta"], 40),
@@ -1263,7 +1337,7 @@ class Deck:
             ],
             "sessions": [
                 {
-                    **{k: s[k] for k in ("id", "project", "state", "icon", "source")},
+                    **{k: s[k] for k in ("id", "project", "state", "app", "source")},
                     "title": clean(s["title"], 40),
                 }
                 for s in self.model.sessions
@@ -1283,6 +1357,11 @@ class Deck:
             self.push_tiles(force=True)
         elif kind == "FOCUS" and len(parts) >= 7:
             self.on_focus(parts)
+        elif kind == "ICON" and len(parts) >= 2:
+            key = parts[1]
+            if key in self.icon_px and time.monotonic() - self.icon_asked.get(key, 0) > 2:
+                self.icon_asked[key] = time.monotonic()
+                self.push_icon(key, self.icon_px[key])
         elif kind == "SCENE" and len(parts) >= 2:
             self.on_scene(parts)
         elif kind == "FACE" and len(parts) >= 2:
@@ -1292,6 +1371,7 @@ class Deck:
         elif line.startswith("HELLO"):
             log("board restarted")
             self.sent.clear()
+            self.icons_sent.clear()
             self.board = ""
             self.greet()
             return
@@ -1521,6 +1601,7 @@ class Deck:
                         ) if self.link.kind == "probe" else self.link.close()
                     self.link = None
                     self.sent.clear()
+                    self.icons_sent.clear()
                     self.write_status()
             # a pulled cable or a sleeping Mac: answer pending commands, try again soon
             while not self.commands.empty():

@@ -25,7 +25,7 @@ void deck_preview_reset(void) {
     strcpy(D.clock, "--:--");
 }
 
-void deck_preview_tile(int i, const char *title, const char *meta, const char *state, int hue, int icon) {
+void deck_preview_tile(int i, const char *title, const char *meta, const char *state, int hue, const char *icon) {
     if (i < 0 || i > 3)
         return;
     Tile *t = &D.tiles[i];
@@ -34,9 +34,12 @@ void deck_preview_tile(int i, const char *title, const char *meta, const char *s
     snprintf(t->meta, sizeof t->meta, "%s", meta);
     snprintf(t->state, sizeof t->state, "%s", state);
     t->hue = (uint8_t)hue;
-    t->icon = (uint8_t)icon;
+    snprintf(t->icon, sizeof t->icon, "%s", icon);
     t->token = (uint32_t)(i + 1);
 }
+
+/* An app icon, ICON_PX square in premultiplied RGBA, kept under key until it is the least recently drawn. */
+void deck_preview_icon(const char *key, const uint8_t *rgba) { icon_load(key, rgba); }
 
 void deck_preview_feedback(int i, int phase, const char *title, uint32_t since) {
     if (i < 0 || i > 3)

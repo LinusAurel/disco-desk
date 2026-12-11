@@ -8,7 +8,8 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 |---|---|
 | `S\|HH:MM\|date\|session_pages` | clock, date text (`Do, 10. Dezember`), number of session pages |
 | `C\|minutes\|saver\|scene\|motion\|revision` | focus default, seconds until the clock, Nachtglas scene, reduce motion, config revision |
-| `T\|bank\|i\|token\|state\|hue\|icon\|title\|meta` | one tile; bank 0 is the start page, 1+ are session pages |
+| `T\|bank\|i\|token\|state\|hue\|icon\|title\|meta` | one tile; bank 0 is the start page, 1+ are session pages; `icon` is the key of its app icon (8 hex digits) or `-` |
+| `I\|key\|n\|base64` | chunk `n` (0–37) of an app icon: 26 × 26 premultiplied RGBA from the top row, 72 bytes per chunk, the last one 40; sent once per key after `HELLO`, before the first `T` that uses it |
 | `R\|token\|ok\|title\|detail` | result of a tap, sent only after the switch was verified |
 | `L\|ms` | latency of the last verified switch |
 | `F\|state\|break\|total\|left\|blocks\|minutes[\|today]` | focus state from the Mac or a restore after a deck restart; `today` is the day's focus in seconds; minutes 5–120, total ≤ 7200 |
@@ -30,6 +31,7 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | `HELLO DISCO-3` | after boot; the host then resends everything |
 | `CONFIG rev` | a `C` line was applied; `rev` is its revision |
 | `TAP\|i\|token\|bank` | a tile was tapped |
+| `ICON\|key` | a `T` named an icon the deck no longer has complete; the host sends its `I` lines again |
 | `BANK\|n` | deck wants the tiles of session page n |
 | `FOCUS\|state\|break\|total\|left\|blocks\|minutes\|today` | focus changed on the deck |
 | `SCENE\|n` / `FACE\|n` | the user swiped the Nachtglas scene / Braun clock face |

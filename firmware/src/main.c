@@ -204,7 +204,6 @@ static void request_bank(int bank) {
         strcpy(D.tiles[i].state, "IDLE");
         strcpy(D.tiles[i].title, "…");
         D.tiles[i].hue = 255;
-        D.tiles[i].icon = ICON_APP;
         memset(&D.fb[i], 0, sizeof D.fb[i]);
     }
     snprintf(msg, sizeof msg, "BANK|%d\n", bank);
@@ -561,7 +560,8 @@ static void process(char *line) {
         t.token = strtoul(f[2], NULL, 10);
         copy(t.state, sizeof t.state, f[3]);
         t.hue = (uint8_t)atoi(f[4]);
-        t.icon = (uint8_t)atoi(f[5]);
+        if (icon_key_ok(f[5]))
+            copy(t.icon, sizeof t.icon, f[5]);
         copy(t.title, sizeof t.title, f[6]);
         copy(t.meta, sizeof t.meta, f[7]);
         if (memcmp(&D.tiles[i], &t, sizeof t)) {
@@ -570,7 +570,18 @@ static void process(char *line) {
             D.tiles[i] = t;
             dirty = 1;
         }
+        if (t.icon[0] && !icon_ready(t.icon)) { /* evicted or a chunk was lost: ask once */
+            char msg[16];
+            snprintf(msg, sizeof msg, "ICON|%s\n", t.icon);
+            send_line(msg);
+        }
         heartbeat = now;
+        return;
+    }
+    if (!strcmp(type, "I")) { /* I|key|chunk|base64: part of an app icon */
+        char *key = field(&save), *n = field(&save), *data = field(&save);
+        if (key && n && data && icon_chunk(key, atoi(n), data) && icon_ready(key))
+            dirty = 1;
         return;
     }
     if (!strcmp(type, "R")) { /* R|token|ok|title|detail */
@@ -787,7 +798,6 @@ static void deck_init(void) {
         strcpy(D.tiles[i].state, "IDLE");
         strcpy(D.tiles[i].title, "…");
         D.tiles[i].hue = 255;
-        D.tiles[i].icon = ICON_APP;
     }
     last_input = HAL_GetTick();
 }
