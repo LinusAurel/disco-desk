@@ -17,7 +17,10 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | `LOCK\|1` / `LOCK\|0` | lock to the clock (taps and `G` ignored, display on) / release; follows the Mac screen lock, repeated every 10 s, only a change acts |
 | `DISPLAY\|0` / `DISPLAY\|1` | panel off until the next touch / on |
 | `MSG\|text` | short message in the header for 10 s |
-| `G\|page` | show a page: 0 start, 1 sessions, 2 focus, 3 clock |
+| `M\|state\|dur\|art\|pos` | what Spotify plays: state `PLAY`, `PAUSE`, `STOP` or `OFF` (closed or not installed), length and position in ms, `art` the id of the current cover or 0; resent on change and every 10 s, the deck runs the position on in between |
+| `MT\|title\|artist\|album` | the track's texts, at most 44, 34 and 34 bytes; empty when nothing plays |
+| `ART\|slot\|id\|w\|h\|crc32` | a 200 × 200 RGB565 cover is in SDRAM slot 0 (0xC0300000) or 1 (0xC0320000), written by the host over the probe; the deck takes it when `id` matches `M`, the size fits and the CRC-32 of the pixels agrees. Over UART alone there is no cover |
+| `G\|page` | show a page: 0 start, 1 sessions, 2 focus, 3 music, 4 clock |
 | `PING` | deck answers `DECK 3 LCD=… TOUCH=… TAPS=… PAGE=… FRAMES=… BANK=… FB=… F=…` |
 | `METRICS` | `METRICS\|count\|avg_us\|max_us\|frame_interval\|page` |
 | `FREEZE\|ms` | hold the current frame for at most 20 s (for a clean frame read) |
@@ -34,6 +37,7 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | `ICON\|key` | a `T` named an icon the deck no longer has complete; the host sends its `I` lines again |
 | `BANK\|n` | deck wants the tiles of session page n |
 | `FOCUS\|state\|break\|total\|left\|blocks\|minutes\|today` | focus changed on the deck |
+| `MEDIA\|key` | a player key on the music page: `prev`, `toggle`, `next`, or `play` ("Weiter hören" when Spotify is closed); the host steers Spotify through the helper |
 | `SCENE\|n` / `FACE\|n` | the user swiped the Nachtglas scene / Braun clock face |
 
 ## Testing from a shell
@@ -42,7 +46,7 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 
 ```bash
 python3 host/deckctl.py '{"cmd":"send","line":"PING"}'
-python3 host/deckctl.py '{"cmd":"show","page":3}'
+python3 host/deckctl.py '{"cmd":"show","page":4}'
 python3 host/deckctl.py '{"cmd":"sim","x0":100,"y0":130,"x1":300,"y1":130,"ms":250}'
 python3 host/deckctl.py frame out.png
 ```
