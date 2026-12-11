@@ -292,7 +292,7 @@ static void set_face(int face) {
 
 /* Music keys: the host steers Spotify; play or pause shows at once and the next M line confirms it. */
 static void press_media(int k, uint32_t now) {
-    static const char *const names[4] = {"prev", "toggle", "next", "play"};
+    static const char *const names[5] = {"prev", "toggle", "next", "play", "show"};
     char msg[24];
     snprintf(msg, sizeof msg, "MEDIA|%s\n", names[k]);
     send_line(msg);
@@ -330,7 +330,7 @@ static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
         return; /* finger slid off: no action */
     if (id >= ID_DOT && id < ID_DOT + PAGE_COUNT)
         go(id - ID_DOT, now);
-    else if (id >= ID_MEDIA && id < ID_MEDIA + 4)
+    else if (id >= ID_MEDIA && id < ID_MEDIA + 5)
         press_media(id - ID_MEDIA, now);
     else if (id < 4)
         tap_tile(id, now);

@@ -11,7 +11,7 @@
 #define ID_ENDBREAK 23
 #define ID_LENGTH 40   /* 40..43 */
 #define ID_WAITING 50  /* 50..51, a waiting session shown in the break */
-#define ID_MEDIA 60    /* 60 previous, 61 play or pause, 62 next, 63 open Spotify and play */
+#define ID_MEDIA 60    /* 60 previous, 61 play or pause, 62 next, 63 open Spotify and play, 64 show Spotify */
 
 static const int lengths[4] = {15, 25, 50, 90};
 
