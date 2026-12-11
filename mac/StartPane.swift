@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -252,13 +253,13 @@ struct TargetPicker: View {
             .well(12)
 
             group("Automatisch", [
-                Target(spec: .recent("claude"), title: "Wichtigste Claude-Sitzung", detail: "", icon: "sparkles"),
-                Target(spec: .recent("codex"), title: "Wichtigste Codex-Sitzung", detail: "", icon: "sparkles"),
+                Target(spec: .recent("claude"), title: "Wichtigste Claude-Sitzung", detail: "", icon: "sparkles", app: claudeApp),
+                Target(spec: .recent("codex"), title: "Wichtigste Codex-Sitzung", detail: "", icon: "sparkles", app: codexApp),
             ])
             group("Sitzungen", model.sessions.sorted { rank($0.state) > rank($1.state) }.map {
-                Target(spec: .session($0.id), title: $0.title, detail: $0.project, icon: "terminal", state: $0.state)
+                Target(spec: .session($0.id), title: $0.title, detail: $0.project, icon: "terminal", state: $0.state, app: $0.app)
             }, empty: "Keine offene Sitzung")
-            group("Apps", model.apps.map { Target(spec: .app($0.bundle, $0.name), title: $0.name, detail: "", icon: "app") },
+            group("Apps", model.apps.map { Target(spec: .app($0.bundle, $0.name), title: $0.name, detail: "", icon: "app", app: $0.bundle) },
                   trailing: AnyView(Button { model.chooseApp(for: model.selected) } label: {
                       HStack(spacing: 10) {
                           Image(systemName: "plus").font(.system(size: 11.5, weight: .semibold)).frame(width: 18)
@@ -268,7 +269,7 @@ struct TargetPicker: View {
                       .foregroundStyle(Ink.amber)
                       .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
                   }.buttonStyle(.plain)))
-            group("Kurzbefehle", (model.shortcuts ?? []).map { Target(spec: .shortcut($0), title: $0, detail: "", icon: "bolt") },
+            group("Kurzbefehle", (model.shortcuts ?? []).map { Target(spec: .shortcut($0), title: $0, detail: "", icon: "bolt", app: shortcutsApp) },
                   empty: model.shortcuts == nil ? "Lädt …" : "Keine Kurzbefehle")
             VStack(alignment: .leading, spacing: 8) {
                 Text("Link").font(Ink.font(12.5, 560)).foregroundStyle(Ink.dim)
@@ -322,6 +323,13 @@ struct Target: Identifiable {
     let detail: String
     let icon: String
     var state: String? = nil
+    var app = "" // bundle id whose icon the row shows, as on the deck
+}
+
+/// An app's Finder icon, or nil when the app is not installed.
+func appIcon(_ bundle: String) -> NSImage? {
+    guard !bundle.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
+    return NSWorkspace.shared.icon(forFile: url.path)
 }
 
 struct TargetRow: View {
@@ -333,7 +341,11 @@ struct TargetRow: View {
         let current = model.tiles[model.selected] == target.spec
         Button { model.assign(target.spec, to: model.selected) } label: {
             HStack(spacing: 10) {
-                Image(systemName: target.icon).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Ink.dim).frame(width: 18)
+                if let image = appIcon(target.app) {
+                    Image(nsImage: image).resizable().interpolation(.high).frame(width: 18, height: 18)
+                } else {
+                    Image(systemName: target.icon).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Ink.dim).frame(width: 18)
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         Text(target.title).font(Ink.font(13.5, 520)).lineLimit(1).fixedSize()
