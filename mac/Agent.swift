@@ -6,8 +6,8 @@ import Foundation
 /// It owns everything that brings a window forward, so macOS permissions belong
 /// to "Disco Desk" and every request reports what was verifiably on screen.
 struct ActivationRequest: Codable {
-    var kind: String          // app, terminal, resume, desktop, url, shortcut, probe, minimize
-    var target: String        // bundle id, tty, URL, shortcut name or session id
+    var kind: String          // app, terminal, resume, desktop, url, shortcut, probe, minimize, media
+    var target: String        // bundle id, tty, URL, shortcut name, session id or media command
     var cwd: String? = nil
     var project: String? = nil
     var expect: String? = nil // bundle id that must end up frontmost
@@ -21,6 +21,7 @@ struct ActivationResult: Codable {
     var front: String = ""
     var window: String = ""
     var ms: Int = 0
+    var media: [String: String]? = nil // what Spotify plays, for kind media
 }
 
 enum Permissions {
@@ -135,6 +136,59 @@ enum Windows {
 }
 
 private func fourCC(_ s: String) -> UInt32 { s.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
+
+/// The Spotify client on this Mac, read and steered over its AppleScript dictionary.
+enum Spotify {
+    static let bundle = "com.spotify.client"
+    static let commands = ["toggle": "playpause", "next": "next track", "prev": "previous track", "play": "play"]
+
+    // Fields joined by tab; position in ms as an integer so the locale's decimal comma never matters.
+    static let nowScript = """
+    tell application "Spotify"
+        set s to player state as string
+        if s is "stopped" then return s
+        set t to current track
+        return s & tab & (name of t) & tab & (artist of t) & tab & (album of t) & tab & ((duration of t) as integer) & tab & ((round ((player position) * 1000)) as integer) & tab & (artwork url of t) & tab & (id of t)
+    end tell
+    """
+
+    static var running: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty
+    }
+
+    /// now: the playing track; toggle, next, prev: player commands; play also starts Spotify.
+    static func handle(_ command: String) -> ActivationResult {
+        // without the app, compiling a tell block would ask where Spotify is
+        if NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) == nil {
+            return ActivationResult(ok: false, code: "missing", title: "Spotify fehlt", detail: "", media: ["state": "missing"])
+        }
+        if command != "play" && !running {
+            return ActivationResult(ok: true, code: "ok", title: "closed", detail: "", media: ["state": "closed"])
+        }
+        if let verb = commands[command] {
+            let (_, status) = Terminal.run("tell application \"Spotify\" to \(verb)")
+            return status == 0 ? ActivationResult(ok: true, code: "ok", title: command, detail: "")
+                : failure(status)
+        }
+        guard command == "now" else {
+            return ActivationResult(ok: false, code: "failed", title: "Unbekannter Befehl", detail: command)
+        }
+        let (text, status) = Terminal.run(nowScript)
+        guard status == 0, let text else { return failure(status) }
+        let keys = ["state", "title", "artist", "album", "duration", "position", "artwork", "id"]
+        let values = text.components(separatedBy: "\t")
+        var media: [String: String] = [:]
+        for (key, value) in zip(keys, values) { media[key] = value }
+        return ActivationResult(ok: true, code: "ok", title: media["state"] ?? "", detail: "", media: media)
+    }
+
+    private static func failure(_ status: Int) -> ActivationResult {
+        // -1743: the user has not allowed Automation for Spotify
+        status == -1743
+            ? ActivationResult(ok: false, code: "automation", title: "Spotify nicht erlaubt", detail: "Automation › Spotify erlauben")
+            : ActivationResult(ok: false, code: "failed", title: "Spotify antwortet nicht", detail: "Fehler \(status)")
+    }
+}
 
 enum Terminal {
     static let bundle = "com.apple.Terminal"
@@ -279,6 +333,7 @@ final class Activator {
         case "url": result = url(request.target, expect: request.expect, start: start)
         case "shortcut": result = shortcut(request.target)
         case "probe": result = probe()
+        case "media": result = Spotify.handle(request.target)
         case "permissions":
             Permissions.promptAccessibility()
             _ = Permissions.terminalAutomation(prompt: true)
@@ -579,7 +634,10 @@ final class AgentServer {
         if let request = try? JSONDecoder().decode(ActivationRequest.self, from: line) {
             // AppKit, Apple Events and AX all run on the main thread, one request at a time.
             response = DispatchQueue.main.sync { activator.handle(request) }
-            log("\(request.kind) \(request.target.prefix(60)) -> \(response.code) \(response.ms)ms front=\(response.front)")
+            // the host polls media/now every few seconds; log only what changes something
+            if !(request.kind == "media" && request.target == "now" && response.ok) {
+                log("\(request.kind) \(request.target.prefix(60)) -> \(response.code) \(response.ms)ms front=\(response.front)")
+            }
         } else {
             response = ActivationResult(ok: false, code: "failed", title: "Abgelehnt", detail: "")
         }
