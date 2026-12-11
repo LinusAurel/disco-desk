@@ -21,7 +21,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Disco Desk holt die gewählte Terminal-Sitzung nach vorn, wenn du am Deck darauf tippst.</string>
+	<string>Disco Desk holt die gewählte Terminal-Sitzung nach vorn, wenn du am Deck darauf tippst, und zeigt und steuert, was Spotify spielt.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>
