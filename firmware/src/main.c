@@ -292,7 +292,7 @@ static void set_face(int face) {
 
 /* Music keys: the host steers Spotify; play or pause shows at once and the next M line confirms it. */
 static void press_media(int k, uint32_t now) {
-    static const char *const names[5] = {"prev", "toggle", "next", "play", "show"};
+    static const char *const names[4] = {"prev", "toggle", "next", "show"};
     char msg[24];
     snprintf(msg, sizeof msg, "MEDIA|%s\n", names[k]);
     send_line(msg);
@@ -316,7 +316,10 @@ static uint32_t crc32(const volatile uint8_t *p, uint32_t n) {
 static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
     int dx = ex - sx, dy = ey - sy;
     if (abs(dx) > 50 && abs(dx) > abs(dy) * 2) {
-        int p = D.page + (dx < 0 ? 1 : -1);
+        int p = D.page;
+        do
+            p += dx < 0 ? 1 : -1;
+        while (p >= 0 && p < PAGE_COUNT && !ui_page_shown(p));
         if (p >= 0 && p < PAGE_COUNT)
             go(p, now);
         return;
@@ -330,7 +333,7 @@ static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
         return; /* finger slid off: no action */
     if (id >= ID_DOT && id < ID_DOT + PAGE_COUNT)
         go(id - ID_DOT, now);
-    else if (id >= ID_MEDIA && id < ID_MEDIA + 5)
+    else if (id >= ID_MEDIA && id < ID_MEDIA + 4)
         press_media(id - ID_MEDIA, now);
     else if (id < 4)
         tap_tile(id, now);
@@ -706,6 +709,12 @@ static void process(char *line) {
         D.m_at = now;
         D.m_art = atoi(ar);
         dirty = 1;
+        if (!ui_page_shown(PAGE_MUSIC)) { /* Spotify closed or idle: the music page leaves the row */
+            if (before_ambient == PAGE_MUSIC)
+                before_ambient = PAGE_START;
+            if (D.page == PAGE_MUSIC)
+                go(PAGE_START, now);
+        }
         return;
     }
     if (!strcmp(type, "MT")) { /* MT|title|artist|album */

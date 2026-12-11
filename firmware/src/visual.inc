@@ -11,7 +11,7 @@
 #define ID_ENDBREAK 23
 #define ID_LENGTH 40   /* 40..43 */
 #define ID_WAITING 50  /* 50..51, a waiting session shown in the break */
-#define ID_MEDIA 60    /* 60 previous, 61 play or pause, 62 next, 63 open Spotify and play, 64 show Spotify */
+#define ID_MEDIA 60    /* 60 previous, 61 play or pause, 62 next, 63 show Spotify */
 
 static const int lengths[4] = {15, 25, 50, 90};
 
@@ -41,6 +41,8 @@ static const char *ui_state_word(const char *s) {
 }
 static int ui_motion(void) { return !D.reduce_motion; }
 static int ui_focus_active(void) { return D.f_state == F_RUNNING || D.f_state == F_PAUSED; }
+/* The music page is in the row only while Spotify on the Mac has a track loaded. */
+static int ui_page_shown(int p) { return p != PAGE_MUSIC || (D.online && (D.m_state == M_PLAY || D.m_state == M_PAUSE)); }
 static int ui_toast_live(void) { return D.toast[0] && (int32_t)(D.toast_until - D.ms) > 0; }
 static void ui_mmss(char *out, int n, int seconds) {
     if (seconds < 0)

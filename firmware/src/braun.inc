@@ -211,10 +211,19 @@ static void b_round(int cx, int cy, int r, int sig, int down) {
 }
 
 /* ---- chrome -------------------------------------------------------------- */
+static int b_dot_count(void) {
+    int n = 0;
+    for (int i = 0; i < PAGE_COUNT; i++)
+        n += ui_page_shown(i);
+    return n;
+}
 static void b_dots(int active) {
-    int x = W / 2 - (PAGE_COUNT * 14 - 4) / 2;
-    for (int i = 0; i < PAGE_COUNT; i++, x += 14)
-        box(x, B_DOTS_Y, 10, 2, i == active ? bp->ink : bp->off);
+    int x = W / 2 - (b_dot_count() * 14 - 4) / 2;
+    for (int i = 0; i < PAGE_COUNT; i++)
+        if (ui_page_shown(i)) {
+            box(x, B_DOTS_Y, 10, 2, i == active ? bp->ink : bp->off);
+            x += 14;
+        }
 }
 /* The top line: lamp and words on the left; on the right a grey label and grey numerals (the clock
    unless num says otherwise). A toast or offline takes the left side. */
@@ -888,9 +897,6 @@ static void b_symbol(int kind, int cx, int cy, unsigned c) {
 }
 static int b_mkey_x(int k) { return k == 0 ? B_MX : k == 1 ? B_MX + B_MKEY_SIDE + 8 : B_MX + B_MW - B_MKEY_SIDE; }
 static int b_mkey_w(int k) { return k == 1 ? B_MW - 2 * B_MKEY_SIDE - 16 : B_MKEY_SIDE; }
-#define B_MOPEN_X 140
-#define B_MOPEN_Y 180
-#define B_MOPEN_W 200
 /* Minor ticks every 10, 30 or 60 s, major ones every minute or five. */
 static void b_music_steps(int dur_s, int *minor, int *major) {
     *minor = dur_s <= 240 ? 10 : dur_s <= 600 ? 30 : 60;
@@ -898,12 +904,8 @@ static void b_music_steps(int dur_s, int *minor, int *major) {
 }
 static void b_build_music(void) {
     box(0, 0, W, H, bp->bg);
-    if (!b_music_live()) {
-        if (D.online) {
-            b_pill(B_MOPEN_X, B_MOPEN_Y, B_MOPEN_W, B_MKEY_H);
-        }
+    if (!b_music_live())
         return;
-    }
     int dur = D.m_dur / 1000 > 0 ? D.m_dur / 1000 : 1, minor, major;
     b_music_steps(dur, &minor, &major);
     box(B_MX, B_MSCALE_Y, B_MW, 1, bp->rule);
@@ -918,18 +920,8 @@ static void b_build_music(void) {
             b_pill(b_mkey_x(k), B_MKEY_Y, b_mkey_w(k), B_MKEY_H);
     }
 }
-static void b_music_idle(void) {
-    const char *head = !D.online ? "Mac getrennt" : D.m_state == M_STOP ? "Nichts läuft" : "Spotify ist geschlossen";
-    b_text_c(W / 2, 112, head, 18, bp->ink);
-    if (!D.online)
-        return;
-    b_text_c(W / 2, 140, "Ein Tipp öffnet Spotify am Mac und spielt weiter.", 13, bp->grey);
-    if (D.pressed == ID_MEDIA + 3)
-        b_pressed(B_MOPEN_X, B_MOPEN_Y, B_MOPEN_W, B_MKEY_H, B_MKEY_H / 2);
-    int w = tw("Weiter hören", 14), x = B_MOPEN_X + (B_MOPEN_W - w - 24) / 2;
-    b_symbol(1, x + 7, B_MOPEN_Y + 20, bp->ink);
-    b_text(x + 24, B_MOPEN_Y + 26, "Weiter hören", 14, bp->ink);
-}
+/* Only reached for a moment, before the page leaves the row. */
+static void b_music_idle(void) { b_text_c(W / 2, 140, D.online ? "Spotify ist geschlossen" : "Mac getrennt", 18, bp->grey); }
 static void b_cover(void) {
     if (!D.m_cover || D.m_cover_id != D.m_art) {
         rounded(B_CX, B_CY, M_COVER, M_COVER, 6, bp->press);
@@ -1005,12 +997,9 @@ static void b_page_music(void) {
 }
 static int b_music_hit(int x, int y) {
     if (!b_music_live())
-        return D.online && x >= B_MOPEN_X - 8 && x < B_MOPEN_X + B_MOPEN_W + 8 && y >= B_MOPEN_Y - 12 &&
-                       y < B_MOPEN_Y + B_MKEY_H + 8
-                   ? ID_MEDIA + 3
-                   : -1;
+        return -1;
     if (x < B_CX + M_COVER + 8 && y >= B_CY - 8 && y < B_CY + M_COVER + 8)
-        return ID_MEDIA + 4; /* the cover brings Spotify to the front */
+        return ID_MEDIA + 3; /* the cover brings Spotify to the front */
     if (y < B_MKEY_Y - 12 || x < B_MX - 8)
         return -1;
     for (int k = 0; k < 3; k++)
@@ -1026,7 +1015,9 @@ static int braun_hit(int x, int y) {
     int break_shown = D.page == PAGE_FOCUS && D.f_break && D.f_state == F_RUNNING;
     int run_shown = D.page == PAGE_FOCUS && ui_focus_active() && !break_shown;
     if (y >= B_DOTS_Y - 10 && !run_shown && !break_shown)
-        return ID_DOT + (x * PAGE_COUNT / W);
+        for (int i = 0, k = x * b_dot_count() / W; i < PAGE_COUNT; i++)
+            if (ui_page_shown(i) && !k--)
+                return ID_DOT + i;
     if (D.page == PAGE_MUSIC)
         return b_music_hit(x, y);
     if (D.page == PAGE_START || D.page == PAGE_SESSIONS) {
