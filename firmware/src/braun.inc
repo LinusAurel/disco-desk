@@ -723,53 +723,79 @@ static void b_clock_scale(void) {
     b_clock_focus(0);
     b_offline_mark();
 }
-/* The time in words, to five minutes, lit on a grid of letters; the minutes between as four dots. */
-static const char *const b_wc_rows[10] = {"ESXISTRFÜNF", "ZEHNZWANZIG", "DREIVIERTEL", "VORBNACHMKT", "HALBQELFÜNF",
-                                          "EINSLZWEIDT", "DREIOVIERUP", "SECHSRACHTG", "SIEBENZWÖLF", "ZEHNEUNWUHR"};
+/* The time in words to the minute, lit on a grid of letters: "ES IST SECHZEHN NACH SECHS",
+   "SIEBEN VOR HALB ACHT". A teen is its first part and ZEHN. */
+#define B_WC_COLS 13
+#define B_WC_ROWS 11
+static const char *const b_wc_rows[B_WC_ROWS] = {
+    "ESKISTVIERTEL", "EINSZWEIDREIP", "VIERFÜNFSECHS", "SIEBENACHTELF", "NEUNZWÖLFZEHN", "ZWANZIGKNACHT",
+    "VORJHALBMEINS", "ZWEIDREIVIERT", "FÜNFSECHSACHT", "SIEBENELFZEHN", "NEUNZWÖLFKUHR"};
 static void b_wc_on(uint16_t *lit, int row, int from, int len) { lit[row] |= (uint16_t)(((1 << len) - 1) << from); }
+/* 1..20 without 15; row, column, length of the word, then of a second part (ZEHN) or 0 */
+static void b_wc_minutes(uint16_t *lit, int n) {
+    static const signed char at[21][3] = {{0, 0, 0}, {1, 0, 4},  {1, 4, 4},  {1, 8, 4},  {2, 0, 4},  {2, 4, 4},  {2, 8, 5},
+                                          {3, 0, 6}, {3, 6, 4},  {4, 0, 4},  {4, 9, 4},  {3, 10, 3}, {4, 4, 5},  {1, 8, 4},
+                                          {2, 0, 4}, {0, 0, 0},  {2, 8, 4},  {3, 0, 4},  {3, 6, 4},  {4, 0, 4},  {5, 0, 7}};
+    b_wc_on(lit, at[n][0], at[n][1], at[n][2]);
+    if (n > 12 && n < 20)
+        b_wc_on(lit, 4, 9, 4); /* ZEHN */
+}
 static void b_wc_hour(uint16_t *lit, int h, int full) {
-    static const signed char at[13][3] = {{8, 6, 5}, {5, 0, 4}, {5, 5, 4}, {6, 0, 4}, {6, 5, 4}, {4, 7, 4}, {7, 0, 5},
-                                          {8, 0, 6}, {7, 6, 4}, {9, 3, 4}, {9, 0, 4}, {4, 5, 3}, {8, 6, 5}};
+    static const signed char at[13][3] = {{10, 4, 5}, {6, 9, 4}, {7, 0, 4}, {7, 4, 4}, {7, 8, 4},  {8, 0, 4}, {8, 4, 5},
+                                          {9, 0, 6},  {8, 9, 4}, {10, 0, 4}, {9, 9, 4}, {9, 6, 3}, {10, 4, 5}};
     h %= 12;
-    b_wc_on(lit, at[h][0], at[h][1], h == 1 && full ? 3 : at[h][2]); /* "ein Uhr", "fünf nach eins" */
+    b_wc_on(lit, at[h][0], at[h][1], h == 1 && full ? 3 : at[h][2]); /* "ein Uhr", "eins nach eins" */
+}
+static void b_wc_light(uint16_t *lit) {
+    {
+        int h = (D.clock[0] - '0') * 10 + D.clock[1] - '0', m = (D.clock[3] - '0') * 10 + D.clock[4] - '0';
+        enum { NACH = 1, VOR = 2, HALB = 4 };
+        int n = 0, how = 0, next = 1;
+        if (!m)
+            next = 0;
+        else if (m <= 20)
+            n = m, how = NACH, next = 0;
+        else if (m < 30)
+            n = 30 - m, how = VOR | HALB;
+        else if (m == 30)
+            how = HALB;
+        else if (m < 40)
+            n = m - 30, how = NACH | HALB;
+        else
+            n = 60 - m, how = VOR;
+        b_wc_on(lit, 0, 0, 2); /* ES */
+        b_wc_on(lit, 0, 3, 3); /* IST */
+        if (n == 15)
+            b_wc_on(lit, 0, 6, 7); /* VIERTEL */
+        else if (n)
+            b_wc_minutes(lit, n);
+        if (how & NACH)
+            b_wc_on(lit, 5, 8, 4);
+        if (how & VOR)
+            b_wc_on(lit, 6, 0, 3);
+        if (how & HALB)
+            b_wc_on(lit, 6, 4, 4);
+        b_wc_hour(lit, h + next, !m);
+        if (!m)
+            b_wc_on(lit, 10, 10, 3); /* UHR */
+    }
 }
 static void b_clock_words(void) {
     box(0, 0, W, H, bp->bg);
-    uint16_t lit[10] = {0};
-    int valid = b_clock_valid(), m = 0;
-    if (valid) {
-        int h = (D.clock[0] - '0') * 10 + D.clock[1] - '0';
-        m = (D.clock[3] - '0') * 10 + D.clock[4] - '0';
-        int five = m / 5;
-        b_wc_on(lit, 0, 0, 2); /* ES */
-        b_wc_on(lit, 0, 3, 3); /* IST */
-        static const signed char word[12][2] = {{-1, 0}, {0, 7}, {1, 0}, {2, 4}, {1, 4}, {0, 7},
-                                                {-1, 0}, {0, 7}, {1, 4}, {2, 4}, {1, 0}, {0, 7}};
-        static const signed char len[3] = {4, 4, 7}; /* FÜNF, ZEHN or ZWANZIG by row, VIERTEL */
-        if (word[five][0] >= 0)
-            b_wc_on(lit, word[five][0], word[five][1], word[five][0] == 1 && word[five][1] == 4 ? 7 : len[word[five][0]]);
-        if (five >= 5 && five <= 7)
-            b_wc_on(lit, 4, 0, 4); /* HALB */
-        if (five == 5 || five >= 8)
-            b_wc_on(lit, 3, 0, 3); /* VOR */
-        if ((five >= 1 && five <= 4) || five == 7)
-            b_wc_on(lit, 3, 4, 4); /* NACH */
-        b_wc_hour(lit, five >= 5 ? h + 1 : h, five == 0);
-        if (!five)
-            b_wc_on(lit, 9, 8, 3); /* UHR */
-    }
-    for (int r = 0; r < 10; r++) {
+    uint16_t lit[B_WC_ROWS] = {0};
+    if (b_clock_valid())
+        b_wc_light(lit);
+    const int px = 33, x0 = (W - B_WC_COLS * px) / 2;
+    for (int r = 0; r < B_WC_ROWS; r++) {
         const char *p = b_wc_rows[r];
-        for (int c = 0; c < 11 && *p; c++) {
+        for (int c = 0; c < B_WC_COLS && *p; c++) {
             char ch[3] = {*p, 0, 0};
             if ((unsigned char)*p >= 0xC0)
                 ch[1] = *++p;
             p++;
-            b_text_c(75 + c * 30 + 15, 20 + r * 22 + 16, ch, 18, lit[r] >> c & 1 ? bp->ink : bp->off);
+            b_text_c(x0 + c * px + px / 2, 26 + r * 21, ch, 18, lit[r] >> c & 1 ? bp->ink : bp->off);
         }
     }
-    for (int k = 0; k < 4; k++)
-        b_disc((W / 2 - 18 + k * 12) * 16, 254 * 16, 40, valid && k < m % 5 ? bp->ink : bp->off, 256);
     b_clock_focus(0);
     b_offline_mark();
 }
