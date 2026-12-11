@@ -220,6 +220,11 @@ static void braun(const char *dir, int night) {
     SAVE("14-clock-hands");
     D.face = 1;
     SAVE("15-clock-digits");
+    D.face = 2;
+    SAVE("15b-clock-scale");
+    D.face = 3;
+    SAVE("15c-clock-words");
+    D.face = 1;
     D.f_state = F_RUNNING;
     D.f_total = 1500;
     D.f_left = 1092;

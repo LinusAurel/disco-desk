@@ -1,19 +1,18 @@
-/* Disco Desk interface, "Braun": a calm instrument after Rams and Lubs. Convex keys lit from above,
-   small lamps, lowercase grey labels, numbered scales. Apart from the apps' own icons on the keys, colour
-   only marks function: signal orange for what waits and for errors, a green lamp for running or ok, a
-   yellow second hand. Day and night
+/* Disco Desk interface, "Braun" in its "Geraet" form: the control face of a Rams-era device, kept flat.
+   Matte keys set off by a 1 px groove, no shadows or gradients, small lamps, numbered scales, one filled
+   key for a page's main action. Apart from the apps' own icons on the keys, colour only marks function:
+   signal orange for what waits and for errors, green for running or ok, yellow for seconds. Day and night
    palettes. Included by visual.inc; shares its state, touch ids and text helpers. */
 
 typedef struct {
-    unsigned bg, key, hi, lo, ink, grey, rule, sh, sig, sig_ink, gr, off, yel, face, press;
-    int sh_a, sh2_a; /* shadow strengths out of 256: the contact shadow and the soft one */
+    unsigned bg, key, ink, grey, rule, sig, sig_ink, gr, off, yel, press;
 } BPal;
-/* mirrored from the mockup's .day and .night custom properties */
+/* "Geraet": flat matte faces set off by a 1 px groove (rule), no shadows or gradients */
 static const BPal b_pals[2] = {
-    {0xE8E4DAu, 0xF4F1E9u, 0xFFFFFFu, 0xE4DFD3u, 0x22201Cu, 0x8A857Bu, 0xCFC9BCu, 0x46371Eu, 0xE0561Cu, 0xFFFFFFu,
-     0x5A8F3Cu, 0xCBC5B8u, 0xEDB222u, 0xF4F1E9u, 0xDDD8CCu, 56, 20},
-    {0x151412u, 0x25231Fu, 0x34312Cu, 0x1D1B18u, 0xECE6D8u, 0x8D877Bu, 0x2E2B27u, 0x000000u, 0xE8692Cu, 0x1A120Cu,
-     0x7FB35Au, 0x3A3631u, 0xE9B53Au, 0x1E1C19u, 0x302D28u, 141, 77},
+    {0xE8E5DEu, 0xF4F2EDu, 0x1D1C1Au, 0x86817Au, 0xD2CDC2u, 0xE0561Cu, 0xFFFFFFu, 0x4F8F3Au, 0xC9C3B7u, 0xE2A824u,
+     0xE4E0D7u},
+    {0x151514u, 0x201F1Du, 0xECE8DFu, 0x8B867Du, 0x2E2D2Au, 0xEB6A2Eu, 0x1A120Cu, 0x78B05Au, 0x3A3732u, 0xE8B23Au,
+     0x2A2926u},
 };
 static const BPal *bp = &b_pals[0];
 static const char *b_length_names[4] = {"kurz", "sprint", "tief", "flow"};
@@ -98,31 +97,6 @@ static int b_sdf(int px, int py, int x, int y, int w, int h, int r) {
     int out = ox && oy ? ui_isqrt((unsigned)(ox * ox + oy * oy)) : ox + oy;
     return out + (in < 0 ? in : 0) - r * 16;
 }
-/* box-shadow: the rectangle moved down by dy16 and blurred with sigma16; skips what the key covers. */
-static void b_shadow(int x, int y, int w, int h, int r, int dy16, int sigma16, int a) {
-    int ext = (sigma16 * 3 + dy16 + 15) / 16 + 1, inv = 4096 / sigma16;
-    for (int j = y - ext; j < y + h + ext; j++) {
-        if (j < 0 || j >= H)
-            continue;
-        int inner = j >= y + 2 && j < y + h - 2;
-        for (int i = x - ext; i < x + w + ext; i++) {
-            if (i < 0 || i >= W)
-                continue;
-            if (inner && i == x + r) {
-                i = x + w - r - 1;
-                continue;
-            }
-            int d = b_sdf(i * 16 + 8, j * 16 + 8 - dy16, x, y, w, h, r);
-            int al = b_phi(d * inv >> 8) * a >> 8;
-            if (al > 0)
-                blend(i, j, bp->sh, (unsigned)al);
-        }
-    }
-}
-static void b_shadows(int x, int y, int w, int h, int r, int dy, int blur) {
-    b_shadow(x, y, w, h, r, 16, 8, bp->sh_a);
-    b_shadow(x, y, w, h, r, dy * 16, blur * 8, bp->sh2_a);
-}
 /* One row of a rounded rectangle with anti-aliased corners. */
 static void b_row(int x, int y, int w, int h, int r, int j, unsigned c) {
     if (j >= r && j < h - r) {
@@ -141,41 +115,21 @@ static void b_row(int x, int y, int w, int h, int r, int j, unsigned c) {
         }
     }
 }
-/* Convex key face: light from above, a flat middle, a darker lower edge (stops in permille). */
-static unsigned b_grad(int j, int h, int top, int flat_from, int flat_to) {
-    int t = j * 1000 / (h > 1 ? h - 1 : 1);
-    if (t < flat_from)
-        return mix(bp->hi, bp->key, (unsigned)((t - top) * 256 / (flat_from - top)));
-    if (t < flat_to)
-        return bp->key;
-    return mix(bp->key, bp->lo, (unsigned)((t - flat_to) * 256 / (1000 - flat_to)));
+/* A flat face inside a 1 px groove; solid: no groove, one colour. */
+static void b_solid(int x, int y, int w, int h, int r, unsigned c) {
+    for (int j = 0; j < h; j++)
+        b_row(x, y, w, h, r, j, c);
 }
-static void b_key(int x, int y, int w, int h, int r) {
-    for (int j = 0; j < h; j++)
-        b_row(x, y, w, h, r, j, b_grad(j, h, -400, 300, 700));
+static void b_face(int x, int y, int w, int h, int r, unsigned c) {
+    b_solid(x, y, w, h, r, bp->rule);
+    b_solid(x + 1, y + 1, w - 2, h - 2, r > 1 ? r - 1 : r, c);
 }
-static void b_pill(int x, int y, int w, int h) {
-    for (int j = 0; j < h; j++)
-        b_row(x, y, w, h, h / 2, j, b_grad(j, h, -400, 400, 400));
-}
-/* Pressed: flat and sunk, with an inner shadow from the top edge (inset 0 2px 4px). */
-static void b_pressed(int x, int y, int w, int h, int r) {
-    for (int j = 0; j < h; j++)
-        b_row(x, y, w, h, r, j, bp->press);
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++) {
-            if (j > 9 && j < h - 4 && i == 9) {
-                i = w - 10;
-                continue;
-            }
-            int cv = ui_cover(i, j, w, h, r);
-            if (!cv)
-                continue;
-            int s = b_sdf(i * 16 + 8, j * 16 + 8, 0, 2, w, h, r);
-            int a = (256 - b_phi(s * 8)) * bp->sh_a >> 8; /* sigma 2 px */
-            if (a > 0)
-                blend(x + i, y + j, bp->sh, (unsigned)(a * cv >> 4));
-        }
+static void b_key(int x, int y, int w, int h, int r) { b_face(x, y, w, h, r, bp->key); }
+static void b_pill(int x, int y, int w, int h) { b_face(x, y, w, h, h / 2, bp->key); }
+static void b_pressed(int x, int y, int w, int h, int r) { b_face(x, y, w, h, r, bp->press); }
+/* The one primary key of a page: filled with ink; pressed, a step lighter. */
+static void b_primary(int x, int y, int w, int h, int down) {
+    b_solid(x, y, w, h, h / 2, down ? mix(bp->ink, bp->bg, 70) : bp->ink);
 }
 /* An empty slot: a hairline in the ground, no key. */
 static void b_slot(int x, int y, int w, int h, int r) {
@@ -194,7 +148,6 @@ static void b_disc(int cx, int cy, int r, unsigned c, int a) {
                 blend(i, j, c, (unsigned)(cov * a >> 4));
         }
 }
-/* A lamp: 8 px, ringed in the key's low tone, shaded inside along the bottom. Centre on a pixel corner. */
 /* A state dot on an icon's corner, centre in 1/16 px: 4.5 px of colour in a 2 px ring of the key's surface. */
 static void b_badge(int cx16, int cy16, unsigned ring, unsigned c) {
     for (int j = (cy16 >> 4) - 8; j <= (cy16 >> 4) + 8; j++)
@@ -208,24 +161,7 @@ static void b_badge(int cx16, int cy16, unsigned ring, unsigned c) {
                 blend(i, j, c, (unsigned)k * 16);
         }
 }
-static void b_lamp(int cx, int cy, unsigned c) {
-    for (int j = cy - 6; j < cy + 6; j++)
-        for (int i = cx - 6; i < cx + 6; i++) {
-            int dx = i * 16 + 8 - cx * 16, dy = j * 16 + 8 - cy * 16;
-            int d = ui_isqrt((unsigned)(dx * dx + dy * dy));
-            int ring = b_clamp16(88 - d + 8), core = b_clamp16(64 - d + 8);
-            if (ring)
-                blend(i, j, bp->lo, (unsigned)ring * 16);
-            if (core) {
-                blend(i, j, c, (unsigned)core * 16);
-                int ds = ui_isqrt((unsigned)(dx * dx + (dy + 16) * (dy + 16)));
-                int sh = ds - 64 + 16;
-                sh = sh < 0 ? 0 : sh > 32 ? 32 : sh;
-                if (sh)
-                    blend(i, j, 0, (unsigned)(sh * 77 / 32 * core >> 4));
-            }
-        }
-}
+static void b_lamp(int cx, int cy, unsigned c) { b_disc(cx * 16, cy * 16, 64, c, 256); }
 /* Vertical bar centred on x16 (1/16 px), w16 wide, anti-aliased across. */
 static void b_vbar(int x16, int y, int h, int w16, unsigned c) {
     int l = x16 - w16 / 2, r = l + w16;
@@ -266,47 +202,12 @@ static int b_sin(int a) {
 }
 static int b_cos(int a) { return b_sin(a + 1024); }
 
-/* Round key: a radial light from 50 % / 30 %, as in the mockup. sig: the signal orange key. */
-static void b_round_shadow(int cx, int cy, int r) {
-    for (int k = 0; k < 2; k++) {
-        int dy16 = k ? 80 : 16, sig = k ? 96 : 8, a = k ? bp->sh2_a : bp->sh_a, inv = 4096 / sig;
-        int ext = (sig * 3 + dy16) / 16 + 2;
-        for (int j = cy - r - ext; j <= cy + r + ext; j++)
-            for (int i = cx - r - ext; i <= cx + r + ext; i++) {
-                int dx = i * 16 + 8 - cx * 16, dyb = j * 16 + 8 - cy * 16;
-                if (dx * dx + dyb * dyb < (r * 16 - 24) * (r * 16 - 24))
-                    continue; /* under the key */
-                int dys = dyb - dy16, d = ui_isqrt((unsigned)(dx * dx + dys * dys)) - r * 16;
-                int al = b_phi(d * inv >> 8) * a >> 8;
-                if (al > 0)
-                    blend(i, j, bp->sh, (unsigned)al);
-            }
-    }
-}
+/* Round key: a flat disc in a groove; sig: the selected one, filled with signal orange. */
 static void b_round(int cx, int cy, int r, int sig, int down) {
-    unsigned c0 = sig ? 0xF2884Fu : bp->hi, c1 = sig ? bp->sig : bp->key, c2 = sig ? 0xC24A16u : bp->lo;
-    int mid = sig ? 600 : 550, hy = cy * 16 - r * 16 * 2 / 5, R = r * 16 * 172 / 100;
-    for (int j = cy - r - 1; j <= cy + r; j++)
-        for (int i = cx - r - 1; i <= cx + r; i++) {
-            int dx = i * 16 + 8 - cx * 16, dy = j * 16 + 8 - cy * 16, d2 = dx * dx + dy * dy;
-            int cov = d2 <= (r * 16 - 8) * (r * 16 - 8) ? 16 : b_clamp16(r * 16 - ui_isqrt((unsigned)d2) + 8);
-            if (!cov)
-                continue;
-            unsigned c;
-            if (down && !sig) {
-                c = bp->press;
-                int s = ui_isqrt((unsigned)(dx * dx + (dy - 32) * (dy - 32))) - r * 16;
-                c = mix(c, bp->sh, (unsigned)((256 - b_phi(s * 8)) * bp->sh_a >> 8));
-            } else {
-                int dh = ui_isqrt((unsigned)(dx * dx + (j * 16 + 8 - hy) * (j * 16 + 8 - hy)));
-                int t = dh * 1000 / R;
-                c = t < mid ? mix(c0, c1, (unsigned)(t * 256 / mid))
-                            : mix(c1, c2, (unsigned)((t > 1000 ? 1000 : t) - mid) * 256 / (unsigned)(1000 - mid));
-                if (down)
-                    c = mix(c, 0, 40);
-            }
-            blend(i, j, c, (unsigned)cov * 16);
-        }
+    unsigned c = sig ? (down ? mix(bp->sig, 0, 40) : bp->sig) : down ? bp->press : bp->key;
+    if (!sig)
+        b_disc(cx * 16, cy * 16, r * 16, bp->rule, 256);
+    b_disc(cx * 16, cy * 16, (sig ? r : r - 1) * 16, c, 256);
 }
 
 /* ---- chrome -------------------------------------------------------------- */
@@ -372,11 +273,6 @@ static int b_tiles_mask(void) {
 static void b_build_tiles(void) {
     int m = b_tiles_mask(), x, y;
     box(0, 0, W, H, bp->bg);
-    for (int i = 0; i < 4; i++)
-        if (!(m >> i & 1)) {
-            b_tile_rect(i, &x, &y);
-            b_shadows(x, y, B_TW, B_TH, B_R, 4, 10);
-        }
     for (int i = 0; i < 4; i++) {
         b_tile_rect(i, &x, &y);
         if (m >> i & 1)
@@ -498,8 +394,6 @@ static void b_build_choose(void) {
     int sel = b_sel();
     box(0, 0, W, H, bp->bg);
     for (int k = 0; k < 4; k++)
-        b_round_shadow(b_round_cx(k), B_ROUND_CY, B_ROUND_R);
-    for (int k = 0; k < 4; k++)
         b_round(b_round_cx(k), B_ROUND_CY, B_ROUND_R, k == sel, 0);
 }
 static void b_focus_choose(void) {
@@ -568,8 +462,10 @@ static void b_build_run(void) {
     b_scale(B_SCALE_Y, b_run_total());
     for (int k = 0; k < 2; k++) {
         int x = B_X0 + k * (B_TW + B_GAP);
-        b_shadows(x, B_PILL_Y, B_TW, B_PILL_H, B_PILL_H / 2, 3, 8);
-        b_pill(x, B_PILL_Y, B_TW, B_PILL_H);
+        if (k)
+            b_primary(x, B_PILL_Y, B_TW, B_PILL_H, 0);
+        else
+            b_pill(x, B_PILL_Y, B_TW, B_PILL_H);
     }
 }
 static void b_focus_run(void) {
@@ -609,13 +505,13 @@ static void b_focus_run(void) {
     b_text_c(px + B_TW / 2, mid, running ? "Anhalten" : "Weiter", 14, bp->ink);
     int down = D.pressed == ID_FINISH;
     if (down) {
-        b_pressed(fx, B_PILL_Y, B_TW, B_PILL_H, B_PILL_H / 2);
-        b_text_c(fx + B_TW / 2, mid - 3, "halten …", 14, bp->ink);
+        b_primary(fx, B_PILL_Y, B_TW, B_PILL_H, 1);
+        b_text_c(fx + B_TW / 2, mid - 3, "halten …", 14, bp->bg);
         int tw0 = 96, x0 = fx + (B_TW - tw0) / 2;
-        box(x0, B_PILL_Y + 30, tw0, 2, bp->rule);
-        box(x0, B_PILL_Y + 30, tw0 * D.f_hold / 1000, 2, bp->ink);
+        box(x0, B_PILL_Y + 30, tw0, 2, mix(bp->bg, bp->ink, 150));
+        box(x0, B_PILL_Y + 30, tw0 * D.f_hold / 1000, 2, bp->bg);
     } else {
-        b_text_c(fx + B_TW / 2, mid, "Fertig halten", 14, bp->ink);
+        b_text_c(fx + B_TW / 2, mid, "Fertig halten", 14, bp->bg);
     }
 }
 
@@ -624,14 +520,11 @@ static void b_build_break(void) {
     int w = B_TW, h = H - 12 - B_BREAK_Y;
     if (break_waits) {
         for (int k = 0; k < break_waits; k++)
-            b_shadows(B_X0 + k * (w + B_GAP), B_BREAK_Y, w, h, B_R, 4, 10);
-        for (int k = 0; k < break_waits; k++)
             b_key(B_X0 + k * (w + B_GAP), B_BREAK_Y, w, h, B_R);
     } else {
         b_scale(B_SCALE_Y, D.f_total > 0 ? D.f_total : 300);
         for (int k = 0; k < 2; k++) {
             int x = B_X0 + k * (B_TW + B_GAP);
-            b_shadows(x, B_PILL_Y, B_TW, B_PILL_H, B_PILL_H / 2, 3, 8);
             b_pill(x, B_PILL_Y, B_TW, B_PILL_H);
         }
     }
@@ -689,8 +582,8 @@ static void b_page_focus(void) {
 static void b_build_dial(void) {
     int cx = B_DIAL_CX * 16, cy = B_DIAL_CY * 16, R = B_DIAL_R;
     box(0, 0, W, H, bp->bg);
-    b_disc(cx, cy + 32, (R + 4) * 16, bp->sh, bp->sh2_a);
-    b_disc(cx, cy, (R + 4) * 16, bp->face, 256);
+    b_disc(cx, cy, (R + 4) * 16, bp->rule, 256);
+    b_disc(cx, cy, (R + 3) * 16, bp->key, 256);
     for (int i = 0; i < 60; i++) {
         int a = i * 4096 / 60, big = i % 5 == 0, r1 = (R - (big ? 18 : 7)) * 16, r2 = (R - 4) * 16;
         int s = b_sin(a), c = b_cos(a);
@@ -774,26 +667,118 @@ static void b_clock_hands(void) {
     b_clock_focus(1);
     b_offline_mark();
 }
-static void b_clock_digits(void) {
-    box(0, 0, W, H, bp->bg);
-    if (b_clock_valid() || D.clock[0])
-        b_text_c(W / 2, 160, D.clock, 136, bp->ink);
-    int sec = b_clock_valid() ? b_sec_ms() / 1000 : -1;
-    for (int i = 0; i <= 60; i++) {
-        int big = i % 15 == 0, x16 = 16 * 16 + i * 448 * 16 / 60;
-        b_vbar(x16, big ? 198 : 204, big ? 12 : 6, big ? 21 : 14, i <= sec ? bp->ink : bp->off);
-    }
-    if (sec >= 0)
-        b_disc(16 * 16 + sec * 448 * 16 / 60, 218 * 16, 48, bp->yel, 256);
+/* Bottom left, one line: "Donnerstag, 10. Dezember". */
+static void b_date_line(void) {
     char line[48];
     const char *comma = strchr(D.date, ',');
     snprintf(line, sizeof line, "%s%s", b_weekday(), comma ? comma : "");
     b_fit(16, 255, line, 13, bp->grey, 240);
+}
+/* Large numerals over a seconds strip: ticks on a hairline, the passed ones in ink, a yellow needle. */
+static void b_clock_digits(void) {
+    box(0, 0, W, H, bp->bg);
+    if (b_clock_valid() || D.clock[0])
+        b_text_c(W / 2, 156, D.clock, 136, bp->ink);
+    int sec = b_clock_valid() ? b_sec_ms() / 1000 : -1;
+    box(16, 212, 448, 1, bp->rule);
+    for (int i = 0; i <= 60; i++) {
+        int h = i % 15 == 0 ? 12 : i % 5 == 0 ? 8 : 4, x16 = 16 * 16 + i * 448 * 16 / 60;
+        b_vbar(x16, 212 - h, h, i % 15 == 0 ? 21 : 14, i <= sec ? bp->ink : bp->off);
+    }
+    if (sec >= 0)
+        b_vbar(16 * 16 + sec * 448 * 16 / 60, 194, 26, 40, bp->yel);
+    b_date_line();
+    b_clock_focus(0);
+    b_offline_mark();
+}
+/* The day as a radio dial: large numerals, under them 0 to 24 h on a scale with an orange pointer. */
+static void b_clock_scale(void) {
+    box(0, 0, W, H, bp->bg);
+    int valid = b_clock_valid();
+    if (valid || D.clock[0])
+        b_text(12, 136, D.clock, 100, bp->ink);
+    box(16, 214, 448, 1, bp->rule);
+    for (int hr = 0; hr <= 24; hr++) {
+        int big = hr % 6 == 0, x16 = 16 * 16 + hr * 448 * 16 / 24;
+        b_vbar(x16, 214 - (big ? 12 : hr % 3 == 0 ? 8 : 5), big ? 12 : hr % 3 == 0 ? 8 : 5, big ? 21 : 14,
+               big ? bp->ink : bp->grey);
+        if (big) {
+            char v[4];
+            snprintf(v, sizeof v, "%d", hr);
+            if (!hr)
+                b_text(16, 232, v, 13, bp->grey);
+            else if (hr == 24)
+                b_text_r(W - 16, 232, v, 13, bp->grey);
+            else
+                b_text_c(x16 >> 4, 232, v, 13, bp->grey);
+        }
+    }
+    if (valid) {
+        int m = ((D.clock[0] - '0') * 10 + D.clock[1] - '0') * 60 + (D.clock[3] - '0') * 10 + D.clock[4] - '0';
+        int x16 = 16 * 16 + (int)((long)(m * 60000 + b_sec_ms()) * 448 * 16 / 86400000L);
+        b_vbar(x16, 186, 34, 40, bp->sig);
+        b_disc(x16, 186 * 16, 56, bp->sig, 256);
+    }
+    b_date_line();
+    b_clock_focus(0);
+    b_offline_mark();
+}
+/* The time in words, to five minutes, lit on a grid of letters; the minutes between as four dots. */
+static const char *const b_wc_rows[10] = {"ESXISTRFÜNF", "ZEHNZWANZIG", "DREIVIERTEL", "VORBNACHMKT", "HALBQELFÜNF",
+                                          "EINSLZWEIDT", "DREIOVIERUP", "SECHSRACHTG", "SIEBENZWÖLF", "ZEHNEUNWUHR"};
+static void b_wc_on(uint16_t *lit, int row, int from, int len) { lit[row] |= (uint16_t)(((1 << len) - 1) << from); }
+static void b_wc_hour(uint16_t *lit, int h, int full) {
+    static const signed char at[13][3] = {{8, 6, 5}, {5, 0, 4}, {5, 5, 4}, {6, 0, 4}, {6, 5, 4}, {4, 7, 4}, {7, 0, 5},
+                                          {8, 0, 6}, {7, 6, 4}, {9, 3, 4}, {9, 0, 4}, {4, 5, 3}, {8, 6, 5}};
+    h %= 12;
+    b_wc_on(lit, at[h][0], at[h][1], h == 1 && full ? 3 : at[h][2]); /* "ein Uhr", "fünf nach eins" */
+}
+static void b_clock_words(void) {
+    box(0, 0, W, H, bp->bg);
+    uint16_t lit[10] = {0};
+    int valid = b_clock_valid(), m = 0;
+    if (valid) {
+        int h = (D.clock[0] - '0') * 10 + D.clock[1] - '0';
+        m = (D.clock[3] - '0') * 10 + D.clock[4] - '0';
+        int five = m / 5;
+        b_wc_on(lit, 0, 0, 2); /* ES */
+        b_wc_on(lit, 0, 3, 3); /* IST */
+        static const signed char word[12][2] = {{-1, 0}, {0, 7}, {1, 0}, {2, 4}, {1, 4}, {0, 7},
+                                                {-1, 0}, {0, 7}, {1, 4}, {2, 4}, {1, 0}, {0, 7}};
+        static const signed char len[3] = {4, 4, 7}; /* FÜNF, ZEHN or ZWANZIG by row, VIERTEL */
+        if (word[five][0] >= 0)
+            b_wc_on(lit, word[five][0], word[five][1], word[five][0] == 1 && word[five][1] == 4 ? 7 : len[word[five][0]]);
+        if (five >= 5 && five <= 7)
+            b_wc_on(lit, 4, 0, 4); /* HALB */
+        if (five == 5 || five >= 8)
+            b_wc_on(lit, 3, 0, 3); /* VOR */
+        if ((five >= 1 && five <= 4) || five == 7)
+            b_wc_on(lit, 3, 4, 4); /* NACH */
+        b_wc_hour(lit, five >= 5 ? h + 1 : h, five == 0);
+        if (!five)
+            b_wc_on(lit, 9, 8, 3); /* UHR */
+    }
+    for (int r = 0; r < 10; r++) {
+        const char *p = b_wc_rows[r];
+        for (int c = 0; c < 11 && *p; c++) {
+            char ch[3] = {*p, 0, 0};
+            if ((unsigned char)*p >= 0xC0)
+                ch[1] = *++p;
+            p++;
+            b_text_c(75 + c * 30 + 15, 20 + r * 22 + 16, ch, 18, lit[r] >> c & 1 ? bp->ink : bp->off);
+        }
+    }
+    for (int k = 0; k < 4; k++)
+        b_disc((W / 2 - 18 + k * 12) * 16, 254 * 16, 40, valid && k < m % 5 ? bp->ink : bp->off, 256);
     b_clock_focus(0);
     b_offline_mark();
 }
 static void b_clock_page(void) {
-    if (D.face == 1)
+    if (D.face == 3)
+        b_clock_words();
+    else if (D.face == 2)
+        b_clock_scale();
+    else if (D.face == 1)
         b_clock_digits();
     else
         b_clock_hands();
@@ -923,12 +908,10 @@ static void b_build_music(void) {
     box(0, 0, W, H, bp->bg);
     if (!b_music_live()) {
         if (D.online) {
-            b_shadows(B_MOPEN_X, B_MOPEN_Y, B_MOPEN_W, B_MKEY_H, B_MKEY_H / 2, 3, 8);
             b_pill(B_MOPEN_X, B_MOPEN_Y, B_MOPEN_W, B_MKEY_H);
         }
         return;
     }
-    b_shadows(B_CX, B_CY, M_COVER, M_COVER, 6, 3, 8);
     int dur = D.m_dur / 1000 > 0 ? D.m_dur / 1000 : 1, minor, major;
     b_music_steps(dur, &minor, &major);
     box(B_MX, B_MSCALE_Y, B_MW, 1, bp->rule);
@@ -937,8 +920,10 @@ static void b_build_music(void) {
         box(x, B_MSCALE_Y - (big ? 9 : 5), 1, big ? 9 : 5, big ? bp->ink : bp->grey);
     }
     for (int k = 0; k < 3; k++) {
-        b_shadows(b_mkey_x(k), B_MKEY_Y, b_mkey_w(k), B_MKEY_H, B_MKEY_H / 2, 3, 8);
-        b_pill(b_mkey_x(k), B_MKEY_Y, b_mkey_w(k), B_MKEY_H);
+        if (k == 1)
+            b_primary(b_mkey_x(k), B_MKEY_Y, b_mkey_w(k), B_MKEY_H, 0);
+        else
+            b_pill(b_mkey_x(k), B_MKEY_Y, b_mkey_w(k), B_MKEY_H);
     }
 }
 static void b_music_idle(void) {
@@ -955,9 +940,9 @@ static void b_music_idle(void) {
 }
 static void b_cover(void) {
     if (!D.m_cover || D.m_cover_id != D.m_art) {
-        rounded(B_CX, B_CY, M_COVER, M_COVER, 6, bp->lo);
+        rounded(B_CX, B_CY, M_COVER, M_COVER, 6, bp->press);
         b_disc((B_CX + M_COVER / 2) * 16, (B_CY + M_COVER / 2) * 16, 40 * 16, bp->rule, 16);
-        b_disc((B_CX + M_COVER / 2) * 16, (B_CY + M_COVER / 2) * 16, 6 * 16, bp->lo, 16);
+        b_disc((B_CX + M_COVER / 2) * 16, (B_CY + M_COVER / 2) * 16, 6 * 16, bp->press, 16);
         return;
     }
     const volatile uint32_t *src = (const volatile uint32_t *)D.m_cover; /* two pixels a read */
@@ -980,7 +965,7 @@ static void b_cover(void) {
 static void b_page_music(void) {
     int live = b_music_live(), dur_s = D.m_dur / 1000;
     b_layer(0x5000000 | D.night << 20 | live << 19 | D.online << 18 | (dur_s & 0xffff), b_build_music);
-    b_top("Spotify", 1, D.m_state == M_PLAY && D.online ? bp->gr : bp->off, D.m_state == M_PAUSE ? "pausiert" : 0, 0);
+    b_top("", 0, 0, 0, 0);
     if (!live) {
         b_music_idle();
         return;
@@ -1015,16 +1000,15 @@ static void b_page_music(void) {
 
     for (int k = 0; k < 3; k++) {
         int x = b_mkey_x(k), w = b_mkey_w(k), cy = B_MKEY_Y + B_MKEY_H / 2;
-        if (D.pressed == ID_MEDIA + k)
-            b_pressed(x, B_MKEY_Y, w, B_MKEY_H, B_MKEY_H / 2);
         if (k != 1) {
+            if (D.pressed == ID_MEDIA + k)
+                b_pressed(x, B_MKEY_Y, w, B_MKEY_H, B_MKEY_H / 2);
             b_symbol(k ? 3 : 0, x + w / 2, cy, bp->ink);
             continue;
         }
-        const char *label = D.m_state == M_PLAY ? "Pause" : "Abspielen";
-        int lw = tw(label, 14), lx = x + (w - lw - 22) / 2;
-        b_symbol(D.m_state == M_PLAY ? 2 : 1, lx + 7, cy, bp->ink);
-        b_text(lx + 22, cy + 6, label, 14, bp->ink);
+        if (D.pressed == ID_MEDIA + k)
+            b_primary(x, B_MKEY_Y, w, B_MKEY_H, 1);
+        b_symbol(D.m_state == M_PLAY ? 2 : 1, x + w / 2, cy, bp->bg);
     }
 }
 static int b_music_hit(int x, int y) {
