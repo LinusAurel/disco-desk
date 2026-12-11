@@ -88,8 +88,8 @@ struct Place: Equatable, Identifiable {
 
 // MARK: live state from status.json, parsed defensively: the host adds keys over time
 
-struct LiveTile { var title = "", meta = "", state = "IDLE", hue = 255, icon = "app" }
-struct LiveSession: Identifiable { var id = "", title = "", project = "", state = "IDLE", icon = "terminal", source = "claude" }
+struct LiveTile { var title = "", meta = "", state = "IDLE", hue = 255, app = "" }
+struct LiveSession: Identifiable { var id = "", title = "", project = "", state = "IDLE", app = "", source = "claude" }
 struct LiveFocus {
     var state = 0, isBreak = false, total = 0, left = 0, blocks = 0, minutes = 25
     var endsAt: Double?
@@ -142,11 +142,11 @@ struct LiveStatus {
                                     ms: int(s["ms"]), at: num(s["at"]))
         }
         tiles = (d["tiles"] as? [[String: Any]] ?? []).map {
-            LiveTile(title: str($0["title"]), meta: str($0["meta"]), state: str($0["state"]), hue: int($0["hue"], 255), icon: str($0["icon"]))
+            LiveTile(title: str($0["title"]), meta: str($0["meta"]), state: str($0["state"]), hue: int($0["hue"], 255), app: str($0["app"]))
         }
         sessions = (d["sessions"] as? [[String: Any]] ?? []).map {
             LiveSession(id: str($0["id"]), title: str($0["title"]), project: str($0["project"]), state: str($0["state"]),
-                        icon: str($0["icon"]), source: str($0["source"]))
+                        app: str($0["app"]), source: str($0["source"]))
         }
         if let n = d["dnd"] as? [String: Any] {
             dnd = LiveDND(enabled: n["enabled"] as? Bool ?? true, shortcuts: str(n["shortcuts"]), active: n["active"] as? Bool ?? false,

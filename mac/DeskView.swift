@@ -3,16 +3,58 @@ import SwiftUI
 
 // MARK: preview, drawn by the firmware's renderer
 
-struct PreviewTile { var title: String; var meta: String; var state: String; var hue: Int; var icon: Int }
+struct PreviewTile { var title: String; var meta: String; var state: String; var hue: Int; var app: String }
 
-let iconCodes = ["terminal": 0, "desktop": 1, "codex": 2, "app": 3, "shortcut": 4, "url": 5, "empty": 6]
+let claudeApp = "com.anthropic.claudefordesktop", codexApp = "com.openai.codex", shortcutsApp = "com.apple.shortcuts"
+
+/// App icons for the preview, drawn the way host/deck.py draws them for the board.
+@MainActor enum PreviewIcons {
+    static let size = 26 // ICON_PX in firmware/src/deck.h
+    private static var made: [String: (key: String, pixels: Data)] = [:]
+    private static var missing: Set<String> = []
+
+    /// Loads the app's icon into the renderer and returns its key, or "" when the app has none here.
+    static func load(_ bundle: String) -> String {
+        guard !bundle.isEmpty, !missing.contains(bundle) else { return "" }
+        if made[bundle] == nil {
+            guard let pixels = draw(bundle) else { missing.insert(bundle); return "" }
+            let hash = bundle.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
+            made[bundle] = (String(format: "%08x", hash), pixels)
+        }
+        let icon = made[bundle]!
+        icon.pixels.withUnsafeBytes { deck_preview_icon(icon.key, $0.bindMemory(to: UInt8.self).baseAddress!) }
+        return icon.key
+    }
+
+    private static func draw(_ bundle: String) -> Data? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle),
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: size * 4, bitsPerPixel: 32),
+              let context = NSGraphicsContext(bitmapImageRep: rep), let bytes = rep.bitmapData else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        NSWorkspace.shared.icon(forFile: url.path).draw(in: NSRect(x: 0, y: 0, width: size, height: size), from: .zero,
+                                                        operation: .copy, fraction: 1)
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return Data(bytes: bytes, count: size * size * 4)
+    }
+}
+
+/// The app that opens a link, as the host picks it.
+func linkApp(_ link: String) -> String {
+    guard let url = URL(string: link), let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return "" }
+    return Bundle(url: app)?.bundleIdentifier ?? ""
+}
 
 /// What a start tile shows: the host's live version once saved, otherwise a local guess.
 @MainActor func previewTile(_ model: DeskModel, _ i: Int) -> PreviewTile {
     let spec = model.tiles[i]
     if model.status?.synced == model.revision, let live = model.status?.tiles, live.indices.contains(i) {
         let t = live[i]
-        return PreviewTile(title: t.title, meta: t.meta, state: t.state, hue: t.hue, icon: iconCodes[t.icon] ?? 3)
+        return PreviewTile(title: t.title, meta: t.meta, state: t.state, hue: t.hue, app: t.app)
     }
     let sessions = model.sessions
     switch spec.kind {
@@ -20,22 +62,24 @@ let iconCodes = ["terminal": 0, "desktop": 1, "codex": 2, "app": 3, "shortcut": 
         let pool = sessions.filter { $0.source == spec.source }
         let rank = ["WAIT": 3, "WORK": 2, "DONE": 1]
         if let s = pool.max(by: { (rank[$0.state] ?? 0) < (rank[$1.state] ?? 0) }) {
-            return PreviewTile(title: spec.label.isEmpty ? s.title : spec.label, meta: s.project, state: s.state, hue: 0, icon: iconCodes[s.icon] ?? 0)
+            return PreviewTile(title: spec.label.isEmpty ? s.title : spec.label, meta: s.project, state: s.state, hue: 0, app: s.app)
         }
-        return PreviewTile(title: spec.source == "codex" ? "Codex" : "Claude", meta: "keine offene Sitzung", state: "IDLE", hue: 255, icon: 3)
+        return PreviewTile(title: spec.source == "codex" ? "Codex" : "Claude", meta: "keine offene Sitzung", state: "IDLE", hue: 255,
+                           app: spec.source == "codex" ? codexApp : claudeApp)
     case "session":
         let s = sessions.first { $0.id == spec.session }
-        return PreviewTile(title: spec.label.isEmpty ? (s?.title ?? "Sitzung") : spec.label, meta: s?.project ?? "", state: s?.state ?? "ENDED", hue: 1, icon: iconCodes[s?.icon ?? "terminal"] ?? 0)
+        return PreviewTile(title: spec.label.isEmpty ? (s?.title ?? "Sitzung") : spec.label, meta: s?.project ?? "", state: s?.state ?? "ENDED", hue: 1,
+                           app: s?.app ?? (spec.session.hasPrefix("codex:") ? codexApp : claudeApp))
     case "app":
         let app = NSRunningApplication.runningApplications(withBundleIdentifier: spec.bundle).first
         let name = spec.label.isEmpty ? (app?.localizedName ?? spec.bundle.components(separatedBy: ".").last ?? "App") : spec.label
-        return PreviewTile(title: name, meta: app == nil ? "Tippen startet" : "", state: app == nil ? "OFF" : "APP", hue: 255, icon: 3)
+        return PreviewTile(title: name, meta: app == nil ? "Tippen startet" : "", state: app == nil ? "OFF" : "APP", hue: 255, app: spec.bundle)
     case "shortcut":
-        return PreviewTile(title: spec.label.isEmpty ? spec.name : spec.label, meta: "Kurzbefehl", state: "IDLE", hue: 255, icon: 4)
+        return PreviewTile(title: spec.label.isEmpty ? spec.name : spec.label, meta: "Kurzbefehl", state: "IDLE", hue: 255, app: shortcutsApp)
     case "url":
-        return PreviewTile(title: spec.label.isEmpty ? (URL(string: spec.url)?.host ?? "Link") : spec.label, meta: URL(string: spec.url)?.scheme ?? "", state: "IDLE", hue: 255, icon: 5)
+        return PreviewTile(title: spec.label.isEmpty ? (URL(string: spec.url)?.host ?? "Link") : spec.label, meta: URL(string: spec.url)?.scheme ?? "", state: "IDLE", hue: 255, app: linkApp(spec.url))
     default:
-        return PreviewTile(title: "", meta: "", state: "EMPTY", hue: 255, icon: 6)
+        return PreviewTile(title: "", meta: "", state: "EMPTY", hue: 255, app: "")
     }
 }
 
@@ -49,15 +93,15 @@ let iconCodes = ["terminal": 0, "desktop": 1, "codex": 2, "app": 3, "shortcut": 
         for i in 0..<4 {
             if list.indices.contains(i) {
                 let s = list[i]
-                deck_preview_tile(Int32(i), s.title, s.project, s.state, Int32(s.project.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % 8), Int32(iconCodes[s.icon] ?? 0))
+                deck_preview_tile(Int32(i), s.title, s.project, s.state, Int32(s.project.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % 8), PreviewIcons.load(s.app))
             } else {
-                deck_preview_tile(Int32(i), "", "", "EMPTY", 255, 6)
+                deck_preview_tile(Int32(i), "", "", "EMPTY", 255, "")
             }
         }
     } else {
         for i in 0..<4 {
             let t = previewTile(model, i)
-            deck_preview_tile(Int32(i), t.title, t.meta, t.state, Int32(t.hue), Int32(t.icon))
+            deck_preview_tile(Int32(i), t.title, t.meta, t.state, Int32(t.hue), PreviewIcons.load(t.app))
         }
     }
     let clock = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))

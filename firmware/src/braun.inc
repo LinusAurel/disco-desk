@@ -1,6 +1,7 @@
 /* Disco Desk interface, "Braun": a calm instrument after Rams and Lubs. Convex keys lit from above,
-   small lamps, lowercase grey labels, numbered scales. Colour only marks function: signal orange for
-   what waits and for errors, a green lamp for running or ok, a yellow second hand. Day and night
+   small lamps, lowercase grey labels, numbered scales. Apart from the apps' own icons on the keys, colour
+   only marks function: signal orange for what waits and for errors, a green lamp for running or ok, a
+   yellow second hand. Day and night
    palettes. Included by visual.inc; shares its state, touch ids and text helpers. */
 
 typedef struct {
@@ -25,6 +26,7 @@ static const char *b_length_names[4] = {"kurz", "sprint", "tief", "flow"};
 #define B_TY0 32
 #define B_R 12
 #define B_TITLE 16
+#define B_ICON_IN 10 /* app icon inset from a key's top right corner */
 #define B_DOTS_Y 260
 #define B_PILL_Y 220
 #define B_PILL_H 40
@@ -193,6 +195,19 @@ static void b_disc(int cx, int cy, int r, unsigned c, int a) {
         }
 }
 /* A lamp: 8 px, ringed in the key's low tone, shaded inside along the bottom. Centre on a pixel corner. */
+/* A state dot on an icon's corner, centre in 1/16 px: 4.5 px of colour in a 2 px ring of the key's surface. */
+static void b_badge(int cx16, int cy16, unsigned ring, unsigned c) {
+    for (int j = (cy16 >> 4) - 8; j <= (cy16 >> 4) + 8; j++)
+        for (int i = (cx16 >> 4) - 8; i <= (cx16 >> 4) + 8; i++) {
+            int dx = i * 16 + 8 - cx16, dy = j * 16 + 8 - cy16;
+            int d = ui_isqrt((unsigned)(dx * dx + dy * dy));
+            int r = b_clamp16(104 - d + 8), k = b_clamp16(72 - d + 8);
+            if (r)
+                blend(i, j, ring, (unsigned)r * 16);
+            if (k)
+                blend(i, j, c, (unsigned)k * 16);
+        }
+}
 static void b_lamp(int cx, int cy, unsigned c) {
     for (int j = cy - 6; j < cy + 6; j++)
         for (int i = cx - 6; i < cx + 6; i++) {
@@ -429,9 +444,15 @@ static void b_tile(int i) {
         b_pressed(x, y, B_TW, B_TH, B_R);
     int dim = !D.online || ui_eq(t->state, "OFF") || ui_eq(t->state, "ENDED");
     unsigned lamp = phase == FB_OK ? bp->gr : phase == FB_NONE ? b_lamp_of(t->state) : 0;
-    if (lamp)
+    /* the app icon top right with the state as a badge on its corner; without one, the lamp alone */
+    int ix = x + B_TW - B_ICON_IN - ICON_PX, iy = y + B_ICON_IN;
+    int has_icon = icon_draw(ix, iy, t->icon, dim);
+    if (has_icon && lamp)
+        b_badge((ix + ICON_PX) * 16 - 24, (iy + ICON_PX) * 16 - 24, D.pressed == i ? bp->press : bp->key, lamp);
+    else if (lamp)
         b_lamp(x + B_TW - 18, y + 20, lamp);
-    ui_wrap(x + pad, y + 30 - b_asc(B_TITLE), t->title, B_TITLE, dim ? bp->grey : bp->ink, B_TW - 2 * pad - 16, 20);
+    int title_w = has_icon ? B_TW - pad - B_ICON_IN - ICON_PX - 8 : B_TW - 2 * pad - 16;
+    ui_wrap(x + pad, y + 30 - b_asc(B_TITLE), t->title, B_TITLE, dim ? bp->grey : bp->ink, title_w, 20);
     if (b_feedback(i, x + pad, base, B_TW - 2 * pad))
         return;
     const char *word = D.online ? ui_state_word(t->state) : "";

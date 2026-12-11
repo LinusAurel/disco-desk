@@ -3,6 +3,8 @@
    coral for what waits, amber for focus, cyan for work in progress, mint for confirmed.
    Shared by firmware and the Mac preview; reads only the Deck state D. */
 
+#include "icons.inc"
+
 /* ---- tokens (mirrored in mac/Design.swift) ----------------------------- */
 #define C_BG 0x09081Au
 #define C_TEXT 0xF4F1FFu

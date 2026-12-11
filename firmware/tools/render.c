@@ -14,14 +14,50 @@ static int look_theme, look_night; /* applied by base() */
 #include "graphics.inc"
 #include "visual.inc"
 
-static void tile(int i, const char *title, const char *meta, const char *state, int hue, int keep, int icon) {
+/* App icons: DECK_ICONS/<app>.rgba (ICON_PX square, premultiplied RGBA, as host/deck.py makes them) when
+   that folder is given, otherwise a plain rounded square in a colour of the name. */
+static void app_icon(const char *app, char *key) {
+    unsigned h = 2166136261u;
+    for (const char *c = app; *c; c++)
+        h = (h ^ (unsigned char)*c) * 16777619u;
+    snprintf(key, 9, "%08x", h);
+    if (icon_ready(key))
+        return;
+    static uint8_t px[ICON_BYTES];
+    char path[512];
+    const char *dir = getenv("DECK_ICONS");
+    FILE *f = 0;
+    if (dir) {
+        snprintf(path, sizeof path, "%s/%s.rgba", dir, app);
+        f = fopen(path, "rb");
+    }
+    if (f && fread(px, 1, sizeof px, f) == sizeof px) {
+        fclose(f);
+    } else {
+        if (f)
+            fclose(f);
+        unsigned c = 0x404040u + (h & 0x7F7F7Fu);
+        for (int j = 0; j < ICON_PX; j++)
+            for (int i = 0; i < ICON_PX; i++) {
+                int dx = i < 8 ? 8 - i : i > ICON_PX - 9 ? i - (ICON_PX - 9) : 0;
+                int dy = j < 8 ? 8 - j : j > ICON_PX - 9 ? j - (ICON_PX - 9) : 0;
+                int in = i >= 2 && j >= 2 && i < ICON_PX - 2 && j < ICON_PX - 2 && dx * dx + dy * dy <= 36;
+                uint8_t *p = px + (j * ICON_PX + i) * 4;
+                p[0] = in ? c >> 16 & 255 : 0, p[1] = in ? c >> 8 & 255 : 0, p[2] = in ? c & 255 : 0, p[3] = in ? 255 : 0;
+            }
+    }
+    icon_load(key, px);
+}
+static void tile(int i, const char *title, const char *meta, const char *state, int hue, int keep, const char *app) {
     Tile *t = &D.tiles[i];
+    memset(t->icon, 0, sizeof t->icon);
+    if (app[0])
+        app_icon(app, t->icon);
     snprintf(t->title, sizeof t->title, "%s", title);
     snprintf(t->meta, sizeof t->meta, "%s", meta);
     snprintf(t->state, sizeof t->state, "%s", state);
     t->hue = (uint8_t)hue;
     t->keep = (uint8_t)keep;
-    t->icon = (uint8_t)icon;
     t->token = (uint32_t)(i + 1);
 }
 static void base(void) {
@@ -36,10 +72,10 @@ static void base(void) {
     D.f_blocks = 2;
     strcpy(D.clock, "09:41");
     strcpy(D.date, "Donnerstag, 10. Dezember");
-    tile(0, "Master-Prompt für Codex", "platform", "WAIT", 2, 0, ICON_TERMINAL);
-    tile(1, "Pro\u00adduk\u00adtent\u00adschei\u00addun\u00adgen offen", "platform", "WAIT", 1, 0, ICON_TERMINAL);
-    tile(2, "Bambu Studio", "keil-v3-petg", "WORK", 255, 0, ICON_APP);
-    tile(3, "Fokus-Playlist", "Kurzbefehl", "IDLE", 255, 0, ICON_SHORTCUT);
+    tile(0, "Master-Prompt für Codex", "platform", "WAIT", 2, 0, "claude");
+    tile(1, "Pro\u00adduk\u00adtent\u00adschei\u00addun\u00adgen offen", "platform", "WAIT", 1, 0, "codex");
+    tile(2, "Bambu Studio", "keil-v3-petg", "WORK", 255, 0, "bambu");
+    tile(3, "Fokus-Playlist", "Kurzbefehl", "IDLE", 255, 0, "shortcuts");
 }
 static void save(const char *dir, const char *name) {
     D.trans = 0;
@@ -69,14 +105,14 @@ static void braun(const char *dir, int night) {
     D.pressed = 0;
     D.fb[1] = (Feedback){2, D.ms - 300, FB_PENDING, "", ""};
     D.fb[2] = (Feedback){3, D.ms - 300, FB_OK, "vorne", ""};
-    tile(3, "Muse", "App", "OFF", 255, 0, ICON_APP);
+    tile(3, "Muse", "App", "OFF", 255, 0, "muse");
     D.fb[3] = (Feedback){4, D.ms - 300, FB_ERR, "Mac gesperrt", "erst entsperren"};
     SAVE("02-feedback");
     base();
-    tile(0, "Disco Desk v3", "disco-desk", "ENDED", 2, 0, ICON_TERMINAL);
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
-    tile(2, "Notizen", "App", "OFF", 255, 0, ICON_APP);
-    tile(3, "", "", "EMPTY", 255, 0, ICON_EMPTY);
+    tile(0, "Disco Desk v3", "disco-desk", "ENDED", 2, 0, "claude");
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
+    tile(2, "Notizen", "App", "OFF", 255, 0, "notes");
+    tile(3, "", "", "EMPTY", 255, 0, "");
     D.pressed = 3;
     strcpy(D.toast, "Am Mac im Deck-Editor belegen");
     D.toast_until = D.ms + 4000;
@@ -89,10 +125,10 @@ static void braun(const char *dir, int night) {
     D.page = PAGE_SESSIONS;
     D.bank = 1;
     D.session_pages = 6;
-    tile(0, "Disco Desk v3", "disco-desk", "WORK", 2, 0, ICON_TERMINAL);
-    tile(1, "Codex-Kontingent verbrauchen", "platform", "IDLE", 5, 0, ICON_TERMINAL);
-    tile(2, "Disco Desk Druckbild geprüft", "disco-desk", "DONE", 1, 0, ICON_DESKTOP);
-    tile(3, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, ICON_CODEX);
+    tile(0, "Disco Desk v3", "disco-desk", "WORK", 2, 0, "claude");
+    tile(1, "Codex-Kontingent verbrauchen", "platform", "IDLE", 5, 0, "claude");
+    tile(2, "Disco Desk Druckbild geprüft", "disco-desk", "DONE", 1, 0, "claude");
+    tile(3, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, "codex");
     SAVE("05-sessions");
     base();
     D.page = PAGE_FOCUS;
@@ -120,8 +156,8 @@ static void braun(const char *dir, int night) {
     D.f_minutes = 90;
     D.f_total = 5400;
     D.f_left = 3100;
-    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, ICON_TERMINAL);
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
+    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, "claude");
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
     SAVE("11-focus-running-90");
     base();
     D.page = PAGE_FOCUS;
@@ -131,10 +167,10 @@ static void braun(const char *dir, int night) {
     D.f_left = 288;
     D.f_last = 25;
     D.f_blocks = 0;
-    tile(1, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, ICON_CODEX);
+    tile(1, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, "codex");
     SAVE("12-break");
-    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, ICON_TERMINAL);
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
+    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, "claude");
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
     D.f_blocks = 2;
     D.pressed = ID_NEXT;
     SAVE("13-break-quiet");
@@ -188,7 +224,7 @@ int main(int argc, char **argv) {
     D.toast_until = D.ms + 4000;
     save(dir, "06-start-offline");
     base();
-    tile(3, "", "", "EMPTY", 255, 0, ICON_EMPTY);
+    tile(3, "", "", "EMPTY", 255, 0, "");
     save(dir, "07-start-empty");
     base();
     D.page = PAGE_FOCUS;
@@ -220,18 +256,18 @@ int main(int argc, char **argv) {
     D.f_last = 50;
     D.f_blocks = 3;
     save(dir, "12-focus-break");
-    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, ICON_TERMINAL);
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, ICON_APP);
+    tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, "claude");
+    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
     D.f_blocks = 4;
     save(dir, "13-focus-break-quiet");
     base();
     D.page = PAGE_SESSIONS;
     D.bank = 1;
     D.session_pages = 6;
-    tile(0, "Disco Desk v3", "disco-desk", "WORK", 2, 0, ICON_TERMINAL);
-    tile(1, "Codex-Kontingent verbrauchen", "platform", "IDLE", 5, 0, ICON_TERMINAL);
-    tile(2, "Druckbild geprüft", "disco-desk", "DONE", 1, 0, ICON_DESKTOP);
-    tile(3, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, ICON_CODEX);
+    tile(0, "Disco Desk v3", "disco-desk", "WORK", 2, 0, "claude");
+    tile(1, "Codex-Kontingent verbrauchen", "platform", "IDLE", 5, 0, "claude");
+    tile(2, "Druckbild geprüft", "disco-desk", "DONE", 1, 0, "claude");
+    tile(3, "Marino: neue Rechnungen", "platform", "WAIT", 5, 0, "codex");
     save(dir, "07-sessions");
     base();
     D.page = PAGE_AMBIENT;
