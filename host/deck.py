@@ -30,6 +30,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import serial
+import spotify
 from probe_link import ProbeLink
 from pyocd.core.exceptions import Error as ProbeError
 from serial.tools import list_ports
@@ -969,6 +970,9 @@ class Deck:
         self.synced = ""
         self.last_switch = self.state.get("lastSwitch")
         self.dnd = FocusMode()
+        self.music = spotify.Music(ask_agent)
+        self.art_job = None  # (slot, id, w, h, pixels, offset) being written to the board
+        self.last_art = None  # (id, w, h, pixels), sent again after a board restart
         self.theme_line = ""
         self.look = None
         self.locked = None
@@ -1322,6 +1326,7 @@ class Deck:
             "focus": self.focus_today(),
             "lastSwitch": self.last_switch,
             "dnd": self.dnd.report(),
+            "music": {"state": self.music.now.get("state", "closed"), "error": self.music.error},
             "appearance": {
                 k: v
                 for k, v in (self.look or appearance(self.config)).items()
@@ -1366,6 +1371,8 @@ class Deck:
                 self.push_icon(key, self.icon_px[key])
         elif kind == "SCENE" and len(parts) >= 2:
             self.on_scene(parts)
+        elif kind == "MEDIA" and len(parts) >= 2:
+            self.music.command(parts[1])
         elif kind == "FACE" and len(parts) >= 2:
             self.on_face(parts)
         elif line.startswith("CONFIG "):
@@ -1395,6 +1402,9 @@ class Deck:
         self.push_status()
         self.bank = 0
         self.push_tiles(force=True)
+        if self.last_art:
+            self.start_art(*self.last_art)
+        self.push_music(force=True)
         # restore only into a board that has no block of its own (it restarted)
         if " F=0" in self.board:
             self.restore_focus()
@@ -1530,6 +1540,36 @@ class Deck:
         except Exception:  # noqa: BLE001 - keep the control thread alive
             log("control: " + traceback.format_exc(limit=3))
 
+    # ---- music page: lines from spotify.Music, the cover written over the probe ----
+
+    def push_music(self, force=False):
+        art = self.music.take_art()
+        if art:
+            self.last_art = art
+            self.start_art(*art)
+        for line in self.music.lines(force):
+            self.send(line)
+        self.write_art_chunk()
+
+    def start_art(self, art_id, w, h, pixels):
+        # over UART a cover would take seconds of line time: the board keeps its placeholder
+        if self.link.kind == "probe":
+            self.art_job = [art_id % 2, art_id, w, h, pixels, 0]
+
+    def write_art_chunk(self, size=8192):
+        # one 8 KiB piece per loop pass (about 0.15 s) so taps are not held up by a whole cover
+        job = self.art_job
+        if not job:
+            return
+        slot, art_id, w, h, pixels, offset = job
+        addr = spotify.ART_BASE + slot * spotify.ART_SLOT_BYTES
+        self.link.target.write_memory_block8(addr + offset, pixels[offset : offset + size])
+        job[5] = offset + size
+        if job[5] >= len(pixels):
+            self.link.target.flush()
+            self.art_job = None
+            self.send(f"ART|{slot}|{art_id}|{w}|{h}|{spotify.art_checksum(pixels)}")
+
     def session_loop(self):
         self.greet()
         last_refresh = last_status = last_lock = 0
@@ -1540,6 +1580,7 @@ class Deck:
                 self.handle(line)
             while not self.results.empty():
                 self.finish_tap(*self.results.get())
+            self.push_music()
             while not self.commands.empty():
                 cmd, box = self.commands.get()
                 try:
@@ -1577,6 +1618,7 @@ class Deck:
     def run(self):
         threading.Thread(target=self.serve_control, daemon=True).start()
         threading.Thread(target=hide_probe_drive, daemon=True).start()
+        self.music.start()
         last_error = None
         while True:
             self.link = open_link()
@@ -1603,6 +1645,7 @@ class Deck:
                             None, None, None
                         ) if self.link.kind == "probe" else self.link.close()
                     self.link = None
+                    self.art_job = None
                     self.sent.clear()
                     self.icons_sent.clear()
                     self.write_status()
