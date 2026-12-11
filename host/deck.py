@@ -742,7 +742,7 @@ class Model:
             label = "Claude" if source == "claude" else "Codex"
             return {
                 "title": label,
-                "meta": "Keine offene Sitzung",
+                "meta": "keine offene Sitzung",
                 "state": "IDLE",
                 "hue": 255,
                 "app": app,
@@ -771,7 +771,7 @@ class Model:
                     return tile
             return {
                 "title": spec.get("label") or "Sitzung",
-                "meta": "Nicht gefunden",
+                "meta": "nicht gefunden",
                 "state": "ENDED",
                 "hue": 255,
                 "app": CODEX_APP

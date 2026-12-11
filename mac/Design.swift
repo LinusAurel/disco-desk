@@ -105,7 +105,7 @@ enum Ink {
     }
 
     static func word(_ s: String) -> String {
-        ["WAIT": "Wartet", "WORK": "Arbeitet", "DONE": "Fertig", "ENDED": "Beendet", "APP": "Läuft", "OFF": "Aus", "IDLE": "Bereit"][s] ?? ""
+        ["WAIT": "wartet", "WORK": "arbeitet", "DONE": "fertig", "ENDED": "beendet", "APP": "läuft", "OFF": "aus", "IDLE": "bereit"][s] ?? ""
     }
 
     // MARK: type
