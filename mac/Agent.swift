@@ -156,7 +156,7 @@ enum Spotify {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty
     }
 
-    /// now: the playing track; toggle, next, prev: player commands; play also starts Spotify.
+    /// now: the playing track; toggle, next, prev: player commands; play also starts Spotify. show (a tap on the cover) goes through app().
     static func handle(_ command: String) -> ActivationResult {
         // without the app, compiling a tell block would ask where Spotify is
         if NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) == nil {
@@ -333,7 +333,7 @@ final class Activator {
         case "url": result = url(request.target, expect: request.expect, start: start)
         case "shortcut": result = shortcut(request.target)
         case "probe": result = probe()
-        case "media": result = Spotify.handle(request.target)
+        case "media": result = request.target == "show" ? app(Spotify.bundle, project: nil, start: Date()) : Spotify.handle(request.target)
         case "permissions":
             Permissions.promptAccessibility()
             _ = Permissions.terminalAutomation(prompt: true)

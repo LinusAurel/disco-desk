@@ -37,7 +37,7 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | `ICON\|key` | a `T` named an icon the deck no longer has complete; the host sends its `I` lines again |
 | `BANK\|n` | deck wants the tiles of session page n |
 | `FOCUS\|state\|break\|total\|left\|blocks\|minutes\|today` | focus changed on the deck |
-| `MEDIA\|key` | a player key on the music page: `prev`, `toggle`, `next`, or `play` ("Weiter hören" when Spotify is closed); the host steers Spotify through the helper |
+| `MEDIA\|key` | a player key on the music page: `prev`, `toggle`, `next`, `play` ("Weiter hören" when Spotify is closed) or `show` (a tap on the cover brings Spotify to the front); the host steers Spotify through the helper |
 | `FACE\|n` | the user swiped the clock face |
 
 ## Testing from a shell

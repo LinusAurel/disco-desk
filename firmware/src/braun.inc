@@ -1017,6 +1017,8 @@ static int b_music_hit(int x, int y) {
                        y < B_MOPEN_Y + B_MKEY_H + 8
                    ? ID_MEDIA + 3
                    : -1;
+    if (x < B_CX + M_COVER + 8 && y >= B_CY - 8 && y < B_CY + M_COVER + 8)
+        return ID_MEDIA + 4; /* the cover brings Spotify to the front */
     if (y < B_MKEY_Y - 12 || x < B_MX - 8)
         return -1;
     for (int k = 0; k < 3; k++)
