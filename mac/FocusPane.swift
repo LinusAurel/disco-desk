@@ -6,7 +6,7 @@ struct FocusPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            PaneTitle(title: "Fokus", subtitle: "Ein Tipp startet einen Block. Solange er läuft, schweigt der Mac.")
+            PaneTitle(title: "Fokus")
             HStack(alignment: .top, spacing: 22) {
                 TimerCard(model: model).frame(width: 440)
                 VStack(spacing: 16) {
@@ -56,10 +56,8 @@ struct TimerCard: View {
                         } else if state == 3 {
                             Image(systemName: "checkmark").font(.system(size: 34, weight: .light)).foregroundStyle(Ink.mint)
                             Text("Geschafft").font(Ink.font(20, 600))
-                            Text("Zeit für eine Pause").font(Ink.font(13.5, 480)).foregroundStyle(Ink.dim)
                         } else {
                             Text("Bereit").font(Ink.font(24, 600))
-                            Text("Länge wählen, los geht’s").font(Ink.font(13.5, 480)).foregroundStyle(Ink.dim)
                         }
                     }
                 }
@@ -170,15 +168,14 @@ struct TodayCard: View {
                 Text("Noch kein Block").font(Ink.font(22, 620))
             } else if let m = f?.todayMinutes {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(m >= 60 ? m / 60 : m)").font(Ink.numeral(40, 220))
-                    Text(m >= 60 ? "h" : "min").font(Ink.font(18, 500)).foregroundStyle(Ink.dim)
-                    if m >= 60 { Text(String(format: "%02d", m % 60)).font(Ink.numeral(40, 220)).padding(.leading, 4) }
+                    Text(focusToday(m).value).font(Ink.numeral(40, 220))
+                    Text(focusToday(m).unit).font(Ink.font(18, 500)).foregroundStyle(Ink.dim)
                     Text("in \(blocks) \(blocks == 1 ? "Block" : "Blöcken")").font(Ink.font(13.5, 500)).foregroundStyle(Ink.dim).padding(.leading, 10)
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(blocks)").font(Ink.numeral(40, 220))
-                    Text(blocks == 1 ? "Block geschafft" : "Blöcke geschafft").font(Ink.font(13.5, 500)).foregroundStyle(Ink.dim)
+                    Text(blocks == 1 ? "Block" : "Blöcke").font(Ink.font(13.5, 500)).foregroundStyle(Ink.dim)
                 }
             }
             HStack(spacing: 6) {
@@ -200,12 +197,11 @@ struct WaitingAfter: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Dot(color: Ink.warm, size: 7)
-                Text(list.count == 1 ? "1 wartet bis danach" : "\(list.count) warten bis danach").font(Ink.font(15, 620))
+                Text(list.count == 1 ? "1 wartet" : "\(list.count) warten").font(Ink.font(15, 620))
             }
             ForEach(list.prefix(3)) { s in
                 Text(s.title).font(Ink.font(13, 480)).foregroundStyle(Ink.dim).lineLimit(1)
             }
-            Hint("Das Deck zeigt sie dir in der Pause.")
         }
         .card(20)
     }
@@ -224,7 +220,7 @@ struct DndCard: View {
                     Text(summary(dnd, missing)).font(Ink.font(12.5, 470)).foregroundStyle(Ink.dim)
                 }
                 Spacer()
-                Switch(on: Binding(get: { model.dndEnabled }, set: { model.setDnd($0) }), label: "Nicht stören folgt dem Fokus")
+                Switch(on: Binding(get: { model.dndEnabled }, set: { model.setDnd($0) }), label: "Nicht stören im Block")
             }
             if model.dndEnabled {
                 if !missing.isEmpty {
@@ -241,15 +237,15 @@ struct DndCard: View {
     }
 
     private func summary(_ dnd: LiveDND?, _ missing: [String]) -> String {
-        if !model.dndEnabled { return "Aus. Der Mac bleibt auch im Block laut." }
-        if !missing.isEmpty { return missing.count == 1 ? "Fast fertig: ein Kurzbefehl fehlt noch." : "Fast fertig: zwei Kurzbefehle fehlen noch." }
-        if dnd?.active == true { return "Gerade an, bis der Block endet." }
-        return "Schaltet mit jedem Block ein und danach aus."
+        if !model.dndEnabled { return "Aus" }
+        if !missing.isEmpty { return missing.count == 1 ? "1 Kurzbefehl fehlt" : "2 Kurzbefehle fehlen" }
+        if dnd?.active == true { return "An bis Blockende" }
+        return "An, solange ein Block läuft"
     }
 
     private func setup(_ missing: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            step(1, "Kurzbefehle öffnen und einen neuen Kurzbefehl anlegen.")
+            step(1, "Kurzbefehle öffnen, ⌘N")
             ForEach(Array(missing.enumerated()), id: \.element) { n, name in
                 HStack(alignment: .top, spacing: 10) {
                     Text("\(n + 2)").font(Ink.numeral(12.5, 500)).foregroundStyle(Ink.dim).frame(width: 14).padding(.top, 6)
@@ -264,7 +260,7 @@ struct DndCard: View {
                         }
                         .buttonStyle(PressStyle())
                         .help("Namen kopieren")
-                        Text(name == dndOn ? "Aktion „Fokus“ hinzufügen, „Nicht stören“ einschalten." : "Aktion „Fokus“ hinzufügen, „Nicht stören“ ausschalten.")
+                        Text(name == dndOn ? "Fokus festlegen › Nicht stören › Einschalten" : "Fokus festlegen › Nicht stören › Ausschalten")
                             .font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim)
                     }
                 }

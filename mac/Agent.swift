@@ -264,7 +264,7 @@ final class Activator {
         let start = Date()
         var result: ActivationResult
         if ["app", "terminal", "resume", "desktop", "url"].contains(request.kind), Self.screenLocked {
-            return ActivationResult(ok: false, code: "locked", title: "Mac gesperrt", detail: "Am Mac entsperren, dann erneut tippen")
+            return ActivationResult(ok: false, code: "locked", title: "Mac gesperrt", detail: "Am Mac entsperren")
         }
         let needsBundle = ["app", "minimize", "inspect"].contains(request.kind)
         if needsBundle && !Self.validBundle(request.target) || request.kind == "url" && !Self.validURL(request.target)
@@ -299,7 +299,7 @@ final class Activator {
     func app(_ bundle: String, project: String?, start: Date) -> ActivationResult {
         let label = name(of: bundle)
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
-            return ActivationResult(ok: false, code: "missing", title: "\(label) fehlt", detail: "App ist auf diesem Mac nicht installiert")
+            return ActivationResult(ok: false, code: "missing", title: "\(label) fehlt", detail: "nicht installiert")
         }
         if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first(where: { !$0.isTerminated }) {
             // Never hand a document to a running app: it could replace an unsaved project.
@@ -341,11 +341,11 @@ final class Activator {
     private func verdict(_ ok: Bool, bundle: String, label: String, pid: pid_t) -> ActivationResult {
         let window = Windows.focusedTitle(pid) ?? ""
         if ok {
-            return ActivationResult(ok: true, code: "ok", title: "\(label) vorn", detail: window.isEmpty ? "Fenster sichtbar" : window,
+            return ActivationResult(ok: true, code: "ok", title: "\(label) vorn", detail: window,
                                     front: bundle, window: window)
         }
         let front = frontmost()?.localizedName ?? "?"
-        let hint = Permissions.accessibility ? "\(front) blieb vorn" : "Bedienungshilfen für Disco Desk erlauben"
+        let hint = Permissions.accessibility ? "\(front) blieb vorn" : "Bedienungshilfen › Disco Desk"
         return ActivationResult(ok: false, code: Permissions.accessibility ? "timeout" : "accessibility",
                                 title: "\(label) nicht vorn", detail: hint)
     }
@@ -354,19 +354,19 @@ final class Activator {
 
     func terminal(tty: String, start: Date) -> ActivationResult {
         guard tty.hasPrefix("/dev/ttys") else {
-            return ActivationResult(ok: false, code: "ended", title: "Sitzung beendet", detail: "Tippen setzt sie in Terminal fort")
+            return ActivationResult(ok: false, code: "ended", title: "Sitzung beendet", detail: "Tippen setzt fort")
         }
         guard NSRunningApplication.runningApplications(withBundleIdentifier: Terminal.bundle).first != nil else {
-            return ActivationResult(ok: false, code: "ended", title: "Terminal geschlossen", detail: "Tippen setzt die Sitzung fort")
+            return ActivationResult(ok: false, code: "ended", title: "Terminal geschlossen", detail: "Tippen setzt fort")
         }
         let (status, error) = Terminal.run(Terminal.focusScript, [tty])
         if error == -1743 || error == -10004 {
             return ActivationResult(ok: false, code: "automation", title: "Terminal-Zugriff fehlt",
-                                    detail: "Mac: Datenschutz > Automation > Disco Desk > Terminal")
+                                    detail: "Automation › Terminal erlauben")
         }
-        if error != 0 { return ActivationResult(ok: false, code: "failed", title: "Terminal-Fehler \(error)", detail: "AppleScript fehlgeschlagen") }
+        if error != 0 { return ActivationResult(ok: false, code: "failed", title: "Terminal-Fehler \(error)", detail: "") }
         if status == "missing" {
-            return ActivationResult(ok: false, code: "ended", title: "Tab geschlossen", detail: "Tippen setzt die Sitzung fort")
+            return ActivationResult(ok: false, code: "ended", title: "Tab geschlossen", detail: "Tippen setzt fort")
         }
         return verifyTerminal(tty: tty)
     }
@@ -382,21 +382,21 @@ final class Activator {
                                     front: Terminal.bundle, window: window)
         }
         return ActivationResult(ok: false, code: "timeout", title: "Tab nicht vorn",
-                                detail: ok ? "anderer Tab ausgewählt" : "\(frontmost()?.localizedName ?? "?") blieb vorn", window: window)
+                                detail: ok ? "anderer Tab vorn" : "\(frontmost()?.localizedName ?? "?") blieb vorn", window: window)
     }
 
     func resume(session: String, cwd: String, start: Date) -> ActivationResult {
         guard UUID(uuidString: session) != nil else {
-            return ActivationResult(ok: false, code: "failed", title: "Keine Sitzungs-ID", detail: "kann nicht fortsetzen")
+            return ActivationResult(ok: false, code: "failed", title: "Sitzung unbekannt", detail: "")
         }
         let quoted = "'" + cwd.replacingOccurrences(of: "'", with: "'\\''") + "'"
         let command = "cd \(quoted) && claude --resume \(session)"
         let (tty, error) = Terminal.run(Terminal.resumeScript, [command])
         if error == -1743 || error == -10004 {
             return ActivationResult(ok: false, code: "automation", title: "Terminal-Zugriff fehlt",
-                                    detail: "Mac: Datenschutz > Automation > Disco Desk > Terminal")
+                                    detail: "Automation › Terminal erlauben")
         }
-        guard error == 0, let tty else { return ActivationResult(ok: false, code: "failed", title: "Terminal-Fehler \(error)", detail: "Fortsetzen fehlgeschlagen") }
+        guard error == 0, let tty else { return ActivationResult(ok: false, code: "failed", title: "Terminal-Fehler \(error)", detail: "") }
         var result = verifyTerminal(tty: tty)
         if result.ok { result.title = "Fortgesetzt"; result.detail = "neuer Tab \(tty.replacingOccurrences(of: "/dev/", with: ""))" }
         return result
@@ -406,7 +406,7 @@ final class Activator {
 
     func url(_ string: String, expect: String?, start: Date) -> ActivationResult {
         guard let url = URL(string: string), let handler = NSWorkspace.shared.urlForApplication(toOpen: url) else {
-            return ActivationResult(ok: false, code: "missing", title: "Kein Ziel", detail: "keine App für diesen Link")
+            return ActivationResult(ok: false, code: "missing", title: "Kein Ziel", detail: "keine App für den Link")
         }
         let bundle = expect ?? Bundle(url: handler)?.bundleIdentifier ?? ""
         let config = NSWorkspace.OpenConfiguration()
@@ -414,7 +414,7 @@ final class Activator {
         NSWorkspace.shared.open(url, configuration: config)
         let (ok, pid) = waitFront(bundle, timeout: 6)
         var result = verdict(ok, bundle: bundle, label: name(of: bundle), pid: pid)
-        if ok && result.window.isEmpty { result.detail = "Sitzung geöffnet" }
+        if ok && result.window.isEmpty { result.detail = "" }
         return result
     }
 
@@ -425,7 +425,7 @@ final class Activator {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch {
-            return ActivationResult(ok: false, code: "failed", title: "Kurzbefehl", detail: error.localizedDescription)
+            return ActivationResult(ok: false, code: "failed", title: "Kurzbefehl fehlgeschlagen", detail: error.localizedDescription)
         }
         let deadline = Date().addingTimeInterval(20)
         while process.isRunning && Date() < deadline { spin(0.05) }
@@ -581,7 +581,7 @@ final class AgentServer {
             response = DispatchQueue.main.sync { activator.handle(request) }
             log("\(request.kind) \(request.target.prefix(60)) -> \(response.code) \(response.ms)ms front=\(response.front)")
         } else {
-            response = ActivationResult(ok: false, code: "failed", title: "Ungültige Anfrage", detail: "")
+            response = ActivationResult(ok: false, code: "failed", title: "Abgelehnt", detail: "")
         }
         var out = (try? JSONEncoder().encode(response)) ?? Data()
         out.append(10)

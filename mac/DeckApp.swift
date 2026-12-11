@@ -141,8 +141,8 @@ struct MenuBarMenu: View {
         }
         .keyboardShortcut("o")
         Divider()
-        Button("Fokus 25 min starten") { model.focus("start", minutes: 25) }
-        Button("Fokusblock beenden") { model.focus("finish") }
+        Button("Block starten · 25 min") { model.focus("start", minutes: 25) }
+        Button("Block fertig") { model.focus("finish") }
         Divider()
         Button("Disco Desk beenden") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

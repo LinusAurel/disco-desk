@@ -8,7 +8,7 @@ struct StartPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             HStack(alignment: .top) {
-                PaneTitle(title: "Startseite", subtitle: "Vier Kacheln, ein Tipp. Ziehe ein Ziel auf eine Kachel oder Kacheln aufeinander.")
+                PaneTitle(title: "Startseite")
                 Spacer()
                 if model.canUndo {
                     PillButton(title: "Rückgängig", icon: "arrow.uturn.backward", compact: true) { model.undo() }
@@ -214,12 +214,12 @@ struct TileInspector: View {
                 Spacer()
             }
             if spec.kind == "empty" {
-                Hint("Wähle rechts ein Ziel oder zieh es auf die Kachel. Leere Kacheln bleiben auf dem Deck dunkel.")
+                Hint("Ziel rechts wählen oder herziehen")
             } else {
                 GlassField(placeholder: "Eigener Titel (optional)", text: $model.tiles[i].label, snapshot: model.snapshot) { model.save() }
                     .onChange(of: model.tiles[i].label) { _, _ in model.labelChanged() }
                 if spec.kind == "recent" {
-                    Hint("Zeigt immer die Sitzung, die dich gerade am meisten braucht: wartend vor arbeitend vor fertig.")
+                    Hint("wartet vor arbeitet vor fertig")
                 }
                 HStack(spacing: 10) {
                     PillButton(title: model.testing ? "Wechsle …" : "Am Mac testen", icon: "play.fill", compact: true) { model.test(spec) }
@@ -252,7 +252,7 @@ struct TargetPicker: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 CardTitle("Ziele")
-                Text("Klick legt es auf Kachel \(model.selected + 1).").font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim)
+                Text("Klick legt auf Kachel \(model.selected + 1)").font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim)
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Ink.dim)
@@ -272,7 +272,7 @@ struct TargetPicker: View {
             ])
             group("Sitzungen", model.sessions.sorted { rank($0.state) > rank($1.state) }.map {
                 Target(spec: .session($0.id), title: $0.title, detail: $0.project, icon: "terminal", state: $0.state)
-            }, empty: "Gerade keine offene Sitzung.")
+            }, empty: "Keine offene Sitzung")
             group("Apps", model.apps.map { Target(spec: .app($0.bundle, $0.name), title: $0.name, detail: "", icon: "app") },
                   trailing: AnyView(Button { model.chooseApp(for: model.selected) } label: {
                       HStack(spacing: 10) {
@@ -284,7 +284,7 @@ struct TargetPicker: View {
                       .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
                   }.buttonStyle(.plain)))
             group("Kurzbefehle", (model.shortcuts ?? []).map { Target(spec: .shortcut($0), title: $0, detail: "", icon: "bolt") },
-                  empty: model.shortcuts == nil ? "Lädt …" : "Keine Kurzbefehle gefunden.")
+                  empty: model.shortcuts == nil ? "Lädt …" : "Keine Kurzbefehle")
             VStack(alignment: .leading, spacing: 8) {
                 Text("Link").font(Ink.font(12.5, 560)).foregroundStyle(Ink.dim)
                 HStack(spacing: 8) {

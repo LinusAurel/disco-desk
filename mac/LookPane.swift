@@ -7,7 +7,7 @@ struct LookPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             HStack(alignment: .top) {
-                PaneTitle(title: "Darstellung", subtitle: "Wie Deck und App aussehen. Jede Änderung gilt sofort auf beiden.")
+                PaneTitle(title: "Darstellung")
                 Spacer()
                 if model.canUndo {
                     PillButton(title: "Rückgängig", icon: "arrow.uturn.backward", compact: true) { model.undo() }
@@ -60,8 +60,9 @@ struct DayNightCard: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 CardTitle("Tag und Nacht")
-                Text(model.theme == "nachtglas" ? "Gilt für Braun. Nachtglas bleibt immer dunkel." : "Braun wechselt zwischen hellem und dunklem Grund.")
-                    .font(Ink.font(12.5, 470)).foregroundStyle(Ink.dim)
+                if model.theme == "nachtglas" {
+                    Text("Nachtglas ist immer dunkel").font(Ink.font(12.5, 470)).foregroundStyle(Ink.dim)
+                }
             }
             Chips(options: [("auto", "Automatisch"), ("day", "Immer Tag"), ("night", "Immer Nacht")],
                   selection: Binding(get: { model.appearance }, set: { model.setAppearance($0) }))
@@ -82,7 +83,7 @@ struct DayNightCard: View {
                         Caption("Ort")
                         Text(model.location.name).font(Ink.font(20, 620))
                     }
-                    Hint("Auf- und Untergang stehen hier, sobald der Hostdienst sie berechnet hat. Bis dahin folgt die App dem Mac.")
+                    Hint("Noch nicht berechnet")
                 }
             }
             Rectangle().fill(Ink.rule).frame(height: 1)
@@ -111,13 +112,7 @@ struct PresenceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                CardTitle("App anzeigen")
-                Text(presence == Presence.menu.rawValue
-                     ? "Nur in der Menüleiste. Dort öffnest du das Fenster wieder."
-                     : "Wo Disco Desk erscheint, solange es läuft.")
-                    .font(Ink.font(12.5, 470)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
-            }
+            CardTitle("App anzeigen")
             Chips(options: Presence.allCases.map { ($0.rawValue, $0.label) }, selection: $presence)
         }
         .card(20)
@@ -131,7 +126,7 @@ struct PlaceCard: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
                 CardTitle("Ort")
-                Text("Für Sonnenauf- und -untergang. Die App fragt nicht nach deinem Standort.")
+                Text("Für Sonnenauf- und -untergang")
                     .font(Ink.font(12.5, 470)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
