@@ -24,6 +24,8 @@ App, Deck und Meldungen benutzen dieselben Wörter:
 | Block | eine Fokuseinheit; „anhalten“ und „weiter“ unterbrechen ihn |
 | Pause | nur die kurze Erholung nach einem Block |
 | wartet · arbeitet · fertig | Zustand einer Sitzung, in dieser Rangfolge |
+| Musik | die Seite mit dem, was Spotify am Mac spielt: Cover, Titel, Zeitskala, Zurück, Wiedergabe/Pause, Weiter |
+| Cover | das Albumbild auf der Musikseite; kommt nur über die Debug-Verbindung (ST-LINK) aufs Deck |
 | Einstellungspfade | mit „›“, z. B. „Automation › Terminal“ |
 
 ## Teile
@@ -32,16 +34,17 @@ Drei Teile arbeiten zusammen:
 
 - **Firmware** (`firmware/`) zeichnet die Oberfläche, zählt den Fokusblock und meldet Tipps.
 - **Hostdienst** (`host/deck.py`, launchd `de.disco-desk.host`) spricht über den ST-LINK mit dem Board, liest Claude- und Codex-Sitzungen und leitet Tipps weiter.
-- **Mac-App** (`~/Applications/Disco Desk.app`) ist der Deck-Editor. Mit `--agent` läuft sie zusätzlich als Hintergrund-Agent (launchd `de.disco-desk.agent`), den Helfer, der Apps und Terminal-Tabs nach vorn holt und erst nach geprüftem Erfolg „ok“ meldet. Nur der Agent braucht die macOS-Berechtigungen „Bedienungshilfen“ und „Automation › Terminal“.
+- **Mac-App** (`~/Applications/Disco Desk.app`) ist der Deck-Editor. Mit `--agent` läuft sie zusätzlich als Hintergrund-Agent (launchd `de.disco-desk.agent`), den Helfer, der Apps und Terminal-Tabs nach vorn holt und erst nach geprüftem Erfolg „ok“ meldet. Nur der Agent braucht die macOS-Berechtigungen „Bedienungshilfen“ und „Automation › Terminal“, für die Musikseite außerdem „Automation › Spotify“.
 
 ## Am Deck
 
 - **Start**: vier Kacheln, frei belegbar. Standard: die wichtigste Claude-Sitzung, die wichtigste Codex-Sitzung, Bambu Studio, Muse. „Wichtigste“ heißt: wartend vor arbeitend vor fertig. Ein Tipp zeigt sofort „öffne …“; das Häkchen erscheint erst, wenn der Mac das Fenster vorn gesehen hat. Fehler zeigen die Abhilfe, z. B. „Mac gesperrt · Am Mac entsperren“ oder „Sitzung beendet · Tippen setzt fort“.
 - **Sitzungen**: alle laufenden Claude-Code- und Codex-Sitzungen, die neuesten zuerst, dazu höchstens vier kürzlich beendete. Senkrecht wischen blättert; oben rechts steht die Seite.
 - **Fokus**: vier Längen (15, 25, 50, 90 min), ein Tipp startet den Block. Während des Blocks zeigt ein Ring die Restzeit und „bis HH:MM“, daneben, wie viele Sitzungen warten, und die Fokuszeit des Tages. Anhalten und Weiter liegen links, „Fertig“ rechts schließt nach einer Sekunde Halten ab. Danach beginnt von selbst eine kurze Pause: ein wechselnder Satz und die Sitzungen, die währenddessen gewartet haben, direkt antippbar. Der Block läuft auf dem Board weiter, auch ohne Mac; startet das Board neu, setzt der Mac den Block mit der richtigen Restzeit fort.
+- **Musik**: was Spotify am Mac gerade spielt, links das Cover (200 px), rechts Titel, Künstler, Album, eine Zeitskala mit gespielter und ganzer Länge und drei Tasten: Zurück, Wiedergabe/Pause, Weiter. Hinter dem Cover leuchtet ein ruhiger Schein in dessen Farben; er steht still, wenn die Musik pausiert oder „Bewegung reduzieren“ an ist. Ist Spotify geschlossen, öffnet „Weiter hören“ es und spielt weiter. Die Daten holt der Helfer per AppleScript, alle 1,5 s; dafür braucht er „Automation › Spotify“. Nachtglas zeigt diese Seite im dunklen Braun.
 - **Aussehen**: zwei Stile. „Braun“ (Standard) ist hell am Tag und dunkel in der Nacht und wechselt bei Sonnenauf- und -untergang am eingestellten Ort; die Kacheln sind Tasten mit dem farbigen App-Icon oben rechts, der Zustand sitzt als Punkt an dessen Ecke (Orange wartet, Grün läuft). Sitzungen tragen das Icon von Claude oder Codex, Kurzbefehle das der Kurzbefehle-App, Links das der App, die sie öffnet. „Nachtglas“ ist das dunkle Glas mit zehn Szenen.
 - **Sperre**: Sperrst du den Mac, sperrt sich das Deck mit und zeigt nur noch die Uhr; Tippen und Wischen holen die Kacheln nicht zurück. Meldest du dich am Mac wieder an, gibt das Deck sie wieder frei.
-- **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der Fokusseite. In Braun: Bahnhofsuhr mit gelbem Sekundenzeiger oder große Ziffern, seitlich wischen wechselt. In Nachtglas: große Uhr über einer von zehn Szenen (Orbit, Relief, Aurora, Lichtlinie, Sternbahnen, Gezeiten, Dämmerung, Pendel, Glut, Regenglas). Seitlich wischen wechselt die Szene, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ hält die Szene an und schaltet Überblendungen ab.
+- **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der Musikseite. Spielt auf der Musikseite gerade Musik, bleibt sie stehen, statt zur Uhr zu wechseln. In Braun: Bahnhofsuhr mit gelbem Sekundenzeiger oder große Ziffern, seitlich wischen wechselt. In Nachtglas: große Uhr über einer von zehn Szenen (Orbit, Relief, Aurora, Lichtlinie, Sternbahnen, Gezeiten, Dämmerung, Pendel, Glut, Regenglas). Seitlich wischen wechselt die Szene, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ hält die Szene an und schaltet Überblendungen ab.
 - **Navigation**: seitlich wischen wechselt die Seite, die Punkte unten zeigen, wo man ist; ein Tipp auf den Punktstreifen springt direkt.
 
 Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „getrennt“ und meldet Tipps sofort als „Mac getrennt“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
