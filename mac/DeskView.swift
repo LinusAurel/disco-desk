@@ -241,7 +241,7 @@ struct LinkBadge: View {
                 Dot(color: color)
                 Text(title).font(Ink.font(13.5, 600))
             }
-            Text(detail).font(Ink.font(12, 450)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true)
+            if !detail.isEmpty { Text(detail).font(Ink.font(12, 450)).foregroundStyle(Ink.dim).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,12 +249,12 @@ struct LinkBadge: View {
     }
 
     private var describe: (String, Color, String) {
-        if !model.hostAlive { return ("Hostdienst still", Ink.error, "Unter Zustand neu starten.") }
-        let version = model.status?.firmware.map { " · Firmware \($0)" } ?? ""
+        if !model.hostAlive { return ("Hostdienst antwortet nicht", Ink.error, "Zustand › Neu starten") }
+        let version = model.status?.firmware.map { "Firmware \($0)" } ?? ""
         switch model.sync {
-        case .offline: return ("Deck getrennt", Ink.error, "Änderungen gehen ans Deck, sobald es per USB verbunden ist.")
-        case .saving, .pending: return ("Deck verbunden", Ink.cool, "Überträgt die letzte Änderung …")
-        case .board: return ("Deck verbunden", Ink.mint, "Alles ist auf dem Deck\(version).")
+        case .offline: return ("Deck getrennt", Ink.error, "USB-Kabel prüfen")
+        case .saving, .pending: return ("Deck verbunden", Ink.cool, "Überträgt …")
+        case .board: return ("Deck verbunden", Ink.mint, version)
         }
     }
 }
@@ -267,8 +267,8 @@ struct OverviewPane: View {
     var body: some View {
         let waiting = model.waiting
         VStack(alignment: .leading, spacing: 24) {
-            PaneTitle(title: "Überblick", subtitle: waiting.isEmpty ? "Alles ruhig. Keine Sitzung braucht dich." :
-                waiting.count == 1 ? "Eine Sitzung wartet auf dich." : "\(waiting.count) Sitzungen warten auf dich.")
+            PaneTitle(title: "Überblick", subtitle: waiting.isEmpty ? "Keine Sitzung wartet" :
+                waiting.count == 1 ? "1 Sitzung wartet" : "\(waiting.count) Sitzungen warten")
             let health = Health(model: model)
             if let top = health.items.first(where: { $0.level == .problem }) {
                 ProblemBanner(item: top, more: health.problems - 1) { model.section = .health }
@@ -316,7 +316,6 @@ struct OverviewPane: View {
                 Text(s.detail).font(Ink.font(13, 480)).foregroundStyle(Ink.dim).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Noch keiner").font(Ink.font(20, 620)).padding(.top, 4)
-                Hint("Tippe am Deck auf eine Kachel.")
             }
         }
         .card(18, tint: s.map { $0.ok ? nil : Ink.error } ?? nil)
@@ -333,10 +332,10 @@ struct OverviewPane: View {
                     Text(String(format: "%02d:%02d", left / 60, left % 60)).font(Ink.numeral(34, 230))
                         .foregroundStyle(state == 1 ? Ink.amber : Ink.dim)
                 }
-                Text(f?.isBreak == true ? "Pause" : state == 2 ? "Angehalten" : "Block läuft").font(Ink.font(13, 500))
+                Text(f?.isBreak == true ? "Pause" : state == 2 ? "angehalten" : "läuft").font(Ink.font(13, 500))
             } else {
                 if (f?.blocks ?? 0) == 0 && (f?.todayMinutes ?? 0) == 0 {
-                    Text("Heute noch kein Block").font(Ink.font(18, 620)).padding(.top, 4)
+                    Text("Noch kein Block").font(Ink.font(18, 620)).padding(.top, 4)
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(todayValue(f)).font(Ink.numeral(34, 230))
@@ -354,14 +353,8 @@ struct OverviewPane: View {
         .card(18, tint: state == 1 ? Ink.amber2 : nil)
     }
 
-    private func todayValue(_ f: LiveFocus?) -> String {
-        guard let m = f?.todayMinutes else { return "\(f?.blocks ?? 0)" }
-        return m >= 60 ? "\(m / 60):\(String(format: "%02d", m % 60))" : "\(m)"
-    }
-    private func todayUnit(_ f: LiveFocus?) -> String {
-        guard let m = f?.todayMinutes else { return (f?.blocks ?? 0) == 1 ? "Block heute" : "Blöcke heute" }
-        return m >= 60 ? "h heute" : "min heute"
-    }
+    private func todayValue(_ f: LiveFocus?) -> String { focusToday(f?.todayMinutes ?? 0).value }
+    private func todayUnit(_ f: LiveFocus?) -> String { [focusToday(f?.todayMinutes ?? 0).unit, "heute"].filter { !$0.isEmpty }.joined(separator: " ") }
 
     private func waitingList(_ waiting: [LiveSession]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -375,7 +368,7 @@ struct OverviewPane: View {
             if waiting.isEmpty {
                 HStack(spacing: 12) {
                     Image(systemName: "moon.zzz").font(.system(size: 16)).foregroundStyle(Ink.dim)
-                    Text("Niemand wartet. Das Deck färbt sich warm, sobald dich eine Sitzung braucht.").font(Ink.font(13.5, 470)).foregroundStyle(Ink.dim)
+                    Text("Niemand wartet").font(Ink.font(13.5, 470)).foregroundStyle(Ink.dim)
                 }
                 .padding(.vertical, 6)
             } else {
@@ -410,7 +403,7 @@ struct SessionRow: View {
             }
             Spacer()
             Text(Ink.word(session.state)).font(Ink.font(12.5, 600)).foregroundStyle(Ink.state(session.state))
-            PillButton(title: "Holen", compact: true, action: action).help("Holt die Sitzung am Mac nach vorn")
+            PillButton(title: "Holen", compact: true, action: action).help("Holt die Sitzung nach vorn")
         }
         .padding(.vertical, 9)
     }
@@ -425,7 +418,7 @@ struct ProblemBanner: View {
             Image(systemName: "exclamationmark.circle.fill").font(.system(size: 18)).foregroundStyle(Ink.error)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(Ink.font(14, 600))
-                Text(item.detail + (more > 0 ? " Dazu \(more) weitere\(more == 1 ? "r Punkt" : " Punkte")." : "")).font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim).lineLimit(2)
+                Text([item.detail, more > 0 ? "+\(more) weitere" : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(Ink.font(12.5, 460)).foregroundStyle(Ink.dim).lineLimit(2)
             }
             Spacer()
             if let fix = item.fix { PillButton(title: fix.title, primary: true, compact: true, action: fix.action) }

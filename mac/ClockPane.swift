@@ -6,8 +6,7 @@ struct ClockPane: View {
     var body: some View {
         let braun = model.theme != "nachtglas"
         VStack(alignment: .leading, spacing: 24) {
-            PaneTitle(title: "Uhr", subtitle: braun ? "Ruht das Deck, zeigt es die Uhr. Seitlich wischen wechselt dort das Zifferblatt."
-                                                    : "Ruht das Deck, zeigt es die Uhr. Seitlich wischen wechselt dort die Szene.")
+            PaneTitle(title: "Uhr")
             HStack(alignment: .top, spacing: 22) {
                 DeckPreview(model: model, page: .clock)
                 VStack(alignment: .leading, spacing: 18) {

@@ -202,6 +202,11 @@ let sceneNames = ["Orbit", "Relief", "Aurora", "Lichtlinie", "Sternbahnen", "Gez
 /// Braun clock faces, in the firmware's order (BRAUN_FACES).
 let faceNames = ["Zeiger", "Ziffern"]
 let focusLengths = [15, 25, 50, 90]
+/// Today's focus time as the deck writes it: "25" "min" or "1 h 05" "".
+func focusToday(_ minutes: Int) -> (value: String, unit: String) {
+    minutes >= 60 ? ("\(minutes / 60) h \(String(format: "%02d", minutes % 60))", "") : ("\(minutes)", "min")
+}
+
 let dndOn = "Disco Desk Fokus an"
 let dndOff = "Disco Desk Fokus aus"
 
@@ -272,7 +277,7 @@ let dndOff = "Disco Desk Fokus aus"
             guard let data = try? Data(contentsOf: deckURL),
                   let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                 unreadable = true
-                message = "deck.json ist nicht lesbar. Änderungen werden erst gespeichert, wenn die Datei wieder stimmt."
+                message = "deck.json nicht lesbar · Speichern angehalten"
                 return
             }
             stored = parsed
@@ -328,7 +333,7 @@ let dndOff = "Disco Desk Fokus aus"
             storedStamp = (try? FileManager.default.attributesOfItem(atPath: deckURL.path))?[.modificationDate] as? Date
             savedAt = Date()
             message = ""
-        } catch { message = "Konnte nicht speichern: \(error.localizedDescription)" }
+        } catch { message = "Nicht gespeichert: \(error.localizedDescription)" }
     }
 
     var sync: Sync {
@@ -428,7 +433,7 @@ let dndOff = "Disco Desk Fokus aus"
                     let c = item.location.coordinate
                     return Place(name: name, lat: c.latitude, lon: c.longitude, detail: detail)
                 }
-                self.placeMessage = self.places.isEmpty ? "Kein Ort gefunden. Schreibweise prüfen oder eine größere Stadt in der Nähe wählen." : ""
+                self.placeMessage = self.places.isEmpty ? "Kein Ort gefunden" : ""
             }
         }
     }
@@ -540,7 +545,7 @@ let dndOff = "Disco Desk Fokus aus"
                 self.testing = false
                 guard let reply else {
                     self.testOK = false
-                    self.testResult = "Hostdienst nicht erreichbar"
+                    self.testResult = "Hostdienst antwortet nicht"
                     return
                 }
                 let ok = reply["ok"] as? Bool ?? false
