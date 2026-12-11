@@ -194,8 +194,8 @@ enum Section: String, CaseIterable, Identifiable {
 
 /// Deck pages as the Mac names them; DeckBridge maps them to the firmware's enum.
 enum DeckPage: Int, CaseIterable {
-    case start = 0, sessions = 1, focus = 2, clock = 3
-    var name: String { ["Start", "Sitzungen", "Fokus", "Uhr"][rawValue] }
+    case start = 0, sessions = 1, focus = 2, music = 3, clock = 4
+    var name: String { ["Start", "Sitzungen", "Fokus", "Musik", "Uhr"][rawValue] }
 }
 
 let sceneNames = ["Orbit", "Relief", "Aurora", "Lichtlinie", "Sternbahnen", "Gezeiten", "Dämmerung", "Pendel", "Glut", "Regenglas"]
