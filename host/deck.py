@@ -431,7 +431,7 @@ def ensure_v3():
     return data
 
 
-FACES = 4  # BRAUN_FACES in firmware/src/deck.h
+FACES = 3  # BRAUN_FACES in firmware/src/deck.h
 DEFAULT_LOCATION = {"name": "Berlin", "lat": 52.52, "lon": 13.405}
 
 
