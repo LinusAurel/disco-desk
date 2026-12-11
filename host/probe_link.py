@@ -18,6 +18,7 @@ class ProbeLink:
             target_override="cortex_m",
             options={
                 "connect_mode": "attach",
+                "frequency": 4_000_000,  # a cover in about 0.9 s instead of 1.4 s at the default
                 "auto_unlock": False,
                 "resume_on_disconnect": False,
             },
