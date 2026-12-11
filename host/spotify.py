@@ -85,6 +85,7 @@ class Music:
         self.sent = ("", "")
         self.sent_at = 0.0
         self.error = ""
+        self.wake = threading.Event()  # set by Spotify's change notification
 
     def start(self):
         threading.Thread(target=self.loop, daemon=True).start()
@@ -92,7 +93,8 @@ class Music:
     def loop(self):
         while True:
             self.poll()
-            time.sleep(POLL_SECONDS)
+            self.wake.wait(POLL_SECONDS)
+            self.wake.clear()
 
     def poll(self):
         result = self.ask({"kind": "media", "target": "now"}, timeout=3)
@@ -106,14 +108,18 @@ class Music:
         url = media.get("artwork", "")
         if url and url != self.art_url:
             self.art_url = url
+            # a new id at once: the deck drops the old cover with the old title, not after the download
+            with self.lock:
+                self.art_id = self.art_id % 9999 + 1
+                art_id = self.art_id
             try:
                 w, h, pixels = self.cover(url)
             except Exception as error:  # noqa: BLE001 - a missing cover is no reason to stop
                 self.error = f"Cover: {error}"
                 return
             with self.lock:
-                self.art_id = self.art_id % 9999 + 1
-                self.art = (self.art_id, w, h, pixels)
+                if art_id == self.art_id:
+                    self.art = (art_id, w, h, pixels)
 
     def command(self, name):
         if name in COMMANDS:
@@ -159,3 +165,23 @@ class Music:
 
 def art_checksum(pixels):
     return zlib.crc32(pixels) & 0xFFFFFFFF
+
+
+def watch_changes(wake):
+    """Set wake whenever Spotify changes track or state. Blocks; must run on the main thread, which is the
+    only one Cocoa delivers distributed notifications to. Returns at once without pyobjc."""
+    try:
+        from Foundation import NSDate, NSDistributedNotificationCenter, NSObject, NSRunLoop
+    except ImportError:
+        return
+
+    class SpotifyObserver(NSObject):
+        def changed_(self, _note):
+            wake.set()
+
+    observer = SpotifyObserver.new()
+    NSDistributedNotificationCenter.defaultCenter().addObserver_selector_name_object_(
+        observer, "changed:", "com.spotify.client.PlaybackStateChanged", None
+    )
+    while True:
+        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(60))

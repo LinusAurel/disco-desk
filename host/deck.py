@@ -999,7 +999,7 @@ class Deck:
 
     def readline(self):
         # while a switch is in flight, come back quickly to deliver its result
-        quick = self.busy.locked() or not self.results.empty()
+        quick = self.busy.locked() or not self.results.empty() or self.art_job
         raw = (
             self.link.readline(0.01)
             if quick and self.link.kind == "probe"
@@ -1670,7 +1670,15 @@ def main():
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
     CONFIG.mkdir(parents=True, exist_ok=True)
-    Deck(args.once).run()
+    deck = Deck(args.once)
+    if args.once:
+        deck.run()
+        return
+    # the main thread waits for Spotify's change notifications, the deck runs beside it
+    threading.Thread(target=deck.run, daemon=True).start()
+    spotify.watch_changes(deck.music.wake)
+    while True:
+        time.sleep(3600)
 
 
 if __name__ == "__main__":
