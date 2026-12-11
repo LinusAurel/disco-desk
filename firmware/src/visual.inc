@@ -336,7 +336,7 @@ static void ui_header(const char *left, unsigned col, int beacon) {
     } else if (!D.online) {
         ui_light(x + 4, 20, 4, 0, C_DIM, 256);
         ui_light(x + 4, 20, 2, 0, 0x0B0B12u, 256);
-        txt(x + 16, 11, "offline", 16, C_DIM);
+        txt(x + 16, 11, "getrennt", 16, C_DIM);
     } else {
         if (beacon) {
             ui_light(x + 4, 20, 4, 7, C_WARM, 256);
@@ -639,14 +639,14 @@ static void ui_focus_run(void) {
         txt(x, cy + 34, "bis", 15, C_DIM);
         txt_tab(x + tw("bis", 15) + 6, cy + 33, D.f_end, 17, C_DIM);
     } else if (!running) {
-        ui_center(cx - 80, 160, cy + 34, "pausiert", 15, C_DIM);
+        ui_center(cx - 80, 160, cy + 34, "angehalten", 15, C_DIM);
     }
 
     int x = 270, wait = ui_waiting();
     txt(x, 50, "Wartet", 15, C_DIM);
     char v[32];
     if (wait)
-        snprintf(v, sizeof v, "%d %s bis danach", wait, wait == 1 ? "Sitzung" : "Sitzungen");
+        snprintf(v, sizeof v, "%d %s", wait, wait == 1 ? "Sitzung" : "Sitzungen");
     else
         snprintf(v, sizeof v, "nichts");
     fit(x, 70, v, 16, wait ? C_TEXT : C_DIM, W - 18 - x);
@@ -667,7 +667,7 @@ static void ui_focus_run(void) {
     if (running) {
         ui_pill(x, by, pw, bh, 0, D.pressed == ID_PAUSE);
         icon_pause(x + 22, by + 18, 14, C_TEXT);
-        txt(x + 42, by + 15, "Pause", 18, C_TEXT);
+        txt(x + 40, by + 16, "Anhalten", 16, C_TEXT);
     } else {
         ui_pill(x, by, pw, bh, 1, D.pressed == ID_PAUSE);
         icon_play(x + 20, by + 18, 14, C_AMBER_INK);
@@ -723,7 +723,7 @@ static void ui_focus_break(void) {
         if (ui_eq(D.tiles[i].state, "WAIT") && D.online)
             break_wait[break_waits++] = i;
     if (break_waits)
-        txt(x + 4, 124, " · das hat gewartet", 15, C_DIM);
+        txt(x + 4, 124, " · hat gewartet", 15, C_DIM);
 
     int y = 150, h = DOTS_Y - 4 - y, w = (W - 2 * M - GAP) / 2;
     if (break_waits) {
@@ -740,7 +740,7 @@ static void ui_focus_break(void) {
         }
     } else {
         ui_pill(M, y + 18, w, 56, 1, D.pressed == ID_NEXT);
-        snprintf(v, sizeof v, "Nächster Block · %d", D.f_minutes);
+        snprintf(v, sizeof v, "Nächster Block · %d min", D.f_minutes);
         ui_center(M, w, y + 36, v, 18, C_AMBER_INK);
         ui_pill(M + w + GAP, y + 18, w, 56, 0, D.pressed == ID_ENDBREAK);
         ui_center(M + w + GAP, w, y + 36, "Pause beenden", 18, C_TEXT);
@@ -779,14 +779,14 @@ static void ambient_paint(void) {
         char t[12];
         ui_mmss(t, sizeof t, D.f_left);
         unsigned c = D.f_state == F_RUNNING ? 0xFFC890u : 0x8C88A8u;
-        const char *w = D.f_state == F_RUNNING ? "Fokus" : "pausiert";
+        const char *w = D.f_state == F_RUNNING ? "Fokus" : "angehalten";
         txt(26, 104, w, 15, c);
         txt_tab(26 + tw(w, 15) + 8, 103, t, 17, c);
     }
     if (!D.online) {
         ui_light(30, H - 24, 4, 0, 0x8C88A8u, 200);
         ui_light(30, H - 24, 2, 0, 0x0B0B12u, 256);
-        txt(42, H - 32, "offline", 13, 0x8C88A8u);
+        txt(42, H - 32, "getrennt", 13, 0x8C88A8u);
     }
 }
 

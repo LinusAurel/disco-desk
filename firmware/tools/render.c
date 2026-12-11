@@ -83,7 +83,7 @@ static void braun(const char *dir, int night) {
     SAVE("03-states-empty-toast");
     base();
     D.online = 0;
-    D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac nicht verbunden", ""};
+    D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac getrennt", ""};
     SAVE("04-offline");
     base();
     D.page = PAGE_SESSIONS;
@@ -183,7 +183,7 @@ int main(int argc, char **argv) {
     base();
     D.online = 0;
     strcpy(D.clock, "09:41");
-    D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac nicht verbunden", ""};
+    D.fb[1] = (Feedback){2, D.ms - 300, FB_OFFLINE, "Mac getrennt", ""};
     strcpy(D.toast, "Mac nicht erreichbar · Kabel prüfen");
     D.toast_until = D.ms + 4000;
     save(dir, "06-start-offline");
