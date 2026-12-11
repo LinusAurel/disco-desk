@@ -199,7 +199,7 @@ enum DeckPage: Int, CaseIterable {
 }
 
 /// Clock faces, in the firmware's order (BRAUN_FACES).
-let faceNames = ["Zeiger", "Ziffern", "Skala", "Wortuhr"]
+let faceNames = ["Zeiger", "Ziffern", "Wortuhr"]
 let focusLengths = [15, 25, 50, 90]
 /// Today's focus time as the deck writes it: "25" "min" or "1 h 05" "".
 func focusToday(_ minutes: Int) -> (value: String, unit: String) {

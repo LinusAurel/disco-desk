@@ -691,38 +691,6 @@ static void b_clock_digits(void) {
     b_clock_focus(0);
     b_offline_mark();
 }
-/* The day as a radio dial: large numerals, under them 0 to 24 h on a scale with an orange pointer. */
-static void b_clock_scale(void) {
-    box(0, 0, W, H, bp->bg);
-    int valid = b_clock_valid();
-    if (valid || D.clock[0])
-        b_text(12, 136, D.clock, 100, bp->ink);
-    box(16, 214, 448, 1, bp->rule);
-    for (int hr = 0; hr <= 24; hr++) {
-        int big = hr % 6 == 0, x16 = 16 * 16 + hr * 448 * 16 / 24;
-        b_vbar(x16, 214 - (big ? 12 : hr % 3 == 0 ? 8 : 5), big ? 12 : hr % 3 == 0 ? 8 : 5, big ? 21 : 14,
-               big ? bp->ink : bp->grey);
-        if (big) {
-            char v[4];
-            snprintf(v, sizeof v, "%d", hr);
-            if (!hr)
-                b_text(16, 232, v, 13, bp->grey);
-            else if (hr == 24)
-                b_text_r(W - 16, 232, v, 13, bp->grey);
-            else
-                b_text_c(x16 >> 4, 232, v, 13, bp->grey);
-        }
-    }
-    if (valid) {
-        int m = ((D.clock[0] - '0') * 10 + D.clock[1] - '0') * 60 + (D.clock[3] - '0') * 10 + D.clock[4] - '0';
-        int x16 = 16 * 16 + (int)((long)(m * 60000 + b_sec_ms()) * 448 * 16 / 86400000L);
-        b_vbar(x16, 186, 34, 40, bp->sig);
-        b_disc(x16, 186 * 16, 56, bp->sig, 256);
-    }
-    b_date_line();
-    b_clock_focus(0);
-    b_offline_mark();
-}
 /* The time in words to the minute, lit on a grid of letters: "ES IST SECHZEHN NACH SECHS",
    "SIEBEN VOR HALB ACHT". A teen is its first part and ZEHN. */
 #define B_WC_COLS 13
@@ -800,10 +768,8 @@ static void b_clock_words(void) {
     b_offline_mark();
 }
 static void b_clock_page(void) {
-    if (D.face == 3)
+    if (D.face == 2)
         b_clock_words();
-    else if (D.face == 2)
-        b_clock_scale();
     else if (D.face == 1)
         b_clock_digits();
     else

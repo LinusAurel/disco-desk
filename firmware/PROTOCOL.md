@@ -13,7 +13,7 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 | `R\|token\|ok\|title\|detail` | result of a tap, sent only after the switch was verified |
 | `L\|ms` | latency of the last verified switch |
 | `F\|state\|break\|total\|left\|blocks\|minutes[\|today]` | focus state from the Mac or a restore after a deck restart; `today` is the day's focus in seconds; minutes 5–120, total ≤ 7200 |
-| `LOOK\|night\|face` | night 0/1; clock face 0 analog, 1 digits, 2 day scale, 3 words |
+| `LOOK\|night\|face` | night 0/1; clock face 0 analog, 1 digits, 2 words |
 | `LOCK\|1` / `LOCK\|0` | lock to the clock (taps and `G` ignored, display on) / release; follows the Mac screen lock, repeated every 10 s, only a change acts |
 | `DISPLAY\|0` / `DISPLAY\|1` | panel off until the next touch / on |
 | `MSG\|text` | short message in the header for 10 s |

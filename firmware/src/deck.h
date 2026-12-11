@@ -6,7 +6,7 @@
 enum { PAGE_START, PAGE_SESSIONS, PAGE_FOCUS, PAGE_MUSIC, PAGE_AMBIENT, PAGE_COUNT };
 enum { FB_NONE, FB_PENDING, FB_OK, FB_ERR, FB_OFFLINE };
 enum { F_READY, F_RUNNING, F_PAUSED, F_DONE };
-#define BRAUN_FACES 4 /* clock faces: 0 hands, 1 digits, 2 day scale, 3 words */
+#define BRAUN_FACES 3 /* clock faces: 0 hands, 1 digits, 2 words */
 #define ICON_PX 26 /* app icons on the tiles, square */
 enum { M_OFF, M_STOP, M_PAUSE, M_PLAY }; /* Spotify: closed, nothing loaded, paused, playing */
 #define M_COVER 200 /* album cover on the music page, square, RGB565 */
