@@ -15,7 +15,6 @@ static const BPal b_pals[2] = {
      0x2A2926u},
 };
 static const BPal *bp = &b_pals[0];
-static const char *b_length_names[4] = {"kurz", "sprint", "tief", "flow"};
 
 /* geometry on the mockup's 8 px grid */
 #define B_X0 12
@@ -203,12 +202,6 @@ static int b_sin(int a) {
 static int b_cos(int a) { return b_sin(a + 1024); }
 
 /* Round key: a flat disc in a groove; sig: the selected one, filled with signal orange. */
-static void b_round(int cx, int cy, int r, int sig, int down) {
-    unsigned c = sig ? (down ? mix(bp->sig, 0, 40) : bp->sig) : down ? bp->press : bp->key;
-    if (!sig)
-        b_disc(cx * 16, cy * 16, r * 16, bp->rule, 256);
-    b_disc(cx * 16, cy * 16, (sig ? r : r - 1) * 16, c, 256);
-}
 
 /* ---- chrome -------------------------------------------------------------- */
 static int b_dot_count(void) {
@@ -390,42 +383,6 @@ static void b_page_tiles(void) {
 }
 
 /* ---- focus --------------------------------------------------------------- */
-static int b_sel(void) {
-    for (int k = 0; k < 4; k++)
-        if (lengths[k] == D.f_minutes)
-            return k;
-    return 4;
-}
-static int b_round_cx(int k) { return B_X0 + 57 + k * 114; }
-#define B_ROUND_CY 96
-#define B_ROUND_R 44
-static void b_build_choose(void) {
-    int sel = b_sel();
-    box(0, 0, W, H, bp->bg);
-    for (int k = 0; k < 4; k++)
-        b_round(b_round_cx(k), B_ROUND_CY, B_ROUND_R, k == sel, 0);
-}
-static void b_focus_choose(void) {
-    int sel = b_sel();
-    b_layer(0x2000000 | D.night << 20 | sel, b_build_choose);
-    char v[24];
-    b_dur(v, sizeof v, ui_today());
-    char label[40];
-    snprintf(label, sizeof label, "heute %s", v);
-    b_top("Fokus", 0, 0, label, 0);
-    for (int k = 0; k < 4; k++) {
-        int cx = b_round_cx(k), down = D.pressed == ID_LENGTH + k;
-        if (down)
-            b_round(cx, B_ROUND_CY, B_ROUND_R, k == sel, 1);
-        snprintf(v, sizeof v, "%d", lengths[k]);
-        b_text_c(cx, B_ROUND_CY + 13, v, 32, k == sel ? bp->sig_ink : bp->ink);
-        if (k == sel)
-            b_text_c(cx, 167, b_length_names[k], 14, bp->ink);
-        else
-            b_text_c(cx, 167, b_length_names[k], 13, bp->grey);
-    }
-}
-
 /* A numbered scale over total seconds, 448 px wide from x 16; ticks, numbers in minutes. */
 static int b_scale_x16(int s, int total) { return 16 * 16 + (int)((long)s * 448 * 16 / total); }
 static void b_scale(int y0, int total) {
@@ -465,10 +422,65 @@ static void b_needle(int y0, int done, int total, unsigned c, int bar) {
         box(16, y0 + 18, (x16 >> 4) - 16, 3, c);
     b_vbar(x16, y0 + 2, 24, 40, c);
 }
+/* The focus scale: 0 to 90 min, the same on the choice and while a block runs. Minor ticks every
+   5 min, numbers every 15; the pointer sits on the length chosen or the time left. */
+#define B_FMAX (90 * 60)
+#define B_FKEY_Y 204
+static int b_fscale_x16(int s) {
+    int x16 = b_scale_x16(s > B_FMAX ? B_FMAX : s < 0 ? 0 : s, B_FMAX);
+    return s >= B_FMAX ? x16 - 160 : x16;
+}
+static void b_fscale(int y0) {
+    box(16, y0 + 19, 448, 1, bp->rule);
+    for (int m = 0; m <= 90; m += 5) {
+        int big = m % 15 == 0, x16 = b_fscale_x16(m * 60);
+        b_vbar(x16, y0 + (big ? 8 : 14), big ? 12 : 6, big ? 21 : 13, big ? bp->ink : bp->grey);
+        if (big) {
+            char v[8];
+            snprintf(v, sizeof v, "%d", m);
+            if (!m)
+                b_text(16, y0 + 38, v, 13, bp->grey);
+            else if (m == 90)
+                b_text_r(W - 16, y0 + 38, v, 13, bp->grey);
+            else
+                b_text_c(x16 >> 4, y0 + 38, v, 13, bp->grey);
+        }
+    }
+}
+static void b_fneedle(int y0, int s, unsigned c) {
+    int x16 = b_fscale_x16(s);
+    if (x16 < 16 * 16 + 20)
+        x16 = 16 * 16 + 20;
+    if ((x16 >> 4) - 16 > 3)
+        box(16, y0 + 18, (x16 >> 4) - 16, 3, c);
+    b_vbar(x16, y0 - 2, 28, 40, c);
+}
+/* Minutes for a finger at x on the scale, in steps of 5, 5 to 90. */
+static int b_fscale_minutes(int x) {
+    int m = ((x - 16) * 90 * 2 / 448 / 5 + 1) / 2 * 5;
+    return m < 5 ? 5 : m > 90 ? 90 : m;
+}
+static void b_build_choose(void) {
+    box(0, 0, W, H, bp->bg);
+    b_fscale(B_SCALE_Y);
+    b_primary(B_X0, B_FKEY_Y, W - 2 * B_X0, B_PILL_H, 0);
+}
+static void b_focus_choose(void) {
+    b_layer(0x2000000 | D.night << 20, b_build_choose);
+    b_top("Fokus", 0, 0, "", "");
+    char t[12];
+    snprintf(t, sizeof t, "%d:00", D.f_minutes);
+    b_text_c(W / 2, 122, t, 100, bp->ink);
+    b_fneedle(B_SCALE_Y, D.f_minutes * 60, bp->sig);
+    if (D.pressed == ID_START)
+        b_primary(B_X0, B_FKEY_Y, W - 2 * B_X0, B_PILL_H, 1);
+    b_text_c(W / 2, B_FKEY_Y + 26, "Starten", 14, bp->bg);
+}
 static int b_run_total(void) { return D.f_total > 0 ? D.f_total : 1; }
 static void b_build_run(void) {
     box(0, 0, W, H, bp->bg);
-    b_scale(B_SCALE_Y, b_run_total());
+    b_fscale(B_SCALE_Y);
+    b_vbar(b_fscale_x16(b_run_total()), B_SCALE_Y + 4, 16, 21, bp->grey); /* where the block started */
     for (int k = 0; k < 2; k++) {
         int x = B_X0 + k * (B_TW + B_GAP);
         if (k)
@@ -480,33 +492,11 @@ static void b_build_run(void) {
 static void b_focus_run(void) {
     int running = D.f_state == F_RUNNING, total = b_run_total();
     b_layer(0x3000000 | D.night << 20 | (total & 0xffff), b_build_run);
-    char v[32], label[48];
-    b_dur(v, sizeof v, ui_today());
-    snprintf(label, sizeof label, "heute %s", v);
-    if (running) {
-        snprintf(v, sizeof v, "Fokus %d min", (D.f_total + 30) / 60);
-        b_top(v, 1, bp->sig, label, 0);
-    } else {
-        snprintf(v, sizeof v, "Fokus %d min · angehalten", (D.f_total + 30) / 60);
-        b_top(v, 1, bp->off, label, 0);
-    }
+    b_top(running ? "Fokus" : "Angehalten", 1, running ? bp->sig : bp->off, "", "");
     char t[12];
     ui_mmss(t, sizeof t, D.f_left);
-    b_text(12, 118, t, 100, running ? bp->ink : bp->grey);
-
-    int wait = ui_waiting(), r = W - 16;
-    if (running && D.f_end_known) {
-        b_text_r(r, 59, "bis", 13, bp->grey);
-        b_text_r(r, 82, D.f_end, 22, bp->ink);
-    }
-    b_text_r(r, 109, "danach", 13, bp->grey);
-    if (wait) {
-        snprintf(v, sizeof v, "%d %s", wait, wait == 1 ? "wartet" : "warten");
-        b_text_r(r, 129, v, 14, bp->ink);
-    } else {
-        b_text_r(r, 129, "nichts", 14, bp->grey);
-    }
-    b_needle(B_SCALE_Y, total - D.f_left, total, running ? bp->sig : bp->grey, 1);
+    b_text_c(W / 2, 122, t, 100, running ? bp->ink : bp->grey);
+    b_fneedle(B_SCALE_Y, D.f_left, running ? bp->sig : bp->grey);
 
     int px = B_X0, fx = B_X0 + B_TW + B_GAP, mid = B_PILL_Y + 26;
     if (D.pressed == ID_PAUSE)
@@ -1042,12 +1032,12 @@ static int braun_hit(int x, int y) {
     if (run_shown) {
         if (y >= B_PILL_Y - 8)
             return half ? ID_FINISH : ID_PAUSE;
-        return y >= 32 && y < 136 && x < 300 ? ID_PAUSE : -1;
+        return y >= 32 && y < 136 ? ID_PAUSE : -1;
     }
-    if (y >= 40 && y < 184) {
-        int k = (x - B_X0) / 114;
-        return ID_LENGTH + (k < 0 ? 0 : k > 3 ? 3 : k);
-    }
+    if (y >= B_SCALE_Y - 24 && y < B_SCALE_Y + 48)
+        return ID_SCALE;
+    if (y >= B_FKEY_Y - 8)
+        return ID_START;
     return -1;
 }
 

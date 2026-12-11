@@ -9,11 +9,11 @@
 #define ID_FINISH 21   /* hold to finish */
 #define ID_NEXT 22     /* next block from the break */
 #define ID_ENDBREAK 23
-#define ID_LENGTH 40   /* 40..43 */
+#define ID_SCALE 24    /* drag or tap the focus length */
+#define ID_START 25
 #define ID_WAITING 50  /* 50..51, a waiting session shown in the break */
 #define ID_MEDIA 60    /* 60 previous, 61 play or pause, 62 next, 63 show Spotify */
 
-static const int lengths[4] = {15, 25, 50, 90};
 
 static int ui_eq(const char *a, const char *b) {
     while (*a && *a == *b) {
