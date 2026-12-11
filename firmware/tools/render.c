@@ -173,7 +173,7 @@ static void braun(const char *dir, int night) {
     D.page = PAGE_FOCUS;
     D.f_today = 4200;
     SAVE("06-focus-choose");
-    D.pressed = ID_LENGTH + 2;
+    D.pressed = ID_START;
     SAVE("07-focus-choose-pressed");
     base();
     D.page = PAGE_FOCUS;

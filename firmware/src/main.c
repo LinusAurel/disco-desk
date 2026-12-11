@@ -268,9 +268,10 @@ static void end_break(void) {
     focus_report();
 }
 static void press_focus(int id, uint32_t now) {
-    if (id >= ID_LENGTH && id < ID_LENGTH + 4) {
-        D.f_minutes = lengths[id - ID_LENGTH];
+    if (id == ID_START) {
         focus_start(now, 0);
+    } else if (id == ID_SCALE) {
+        focus_report(); /* the length chosen */
     } else if (id == ID_PAUSE) {
         if (D.f_state == F_RUNNING)
             focus_pause(now);
@@ -315,7 +316,7 @@ static uint32_t crc32(const volatile uint8_t *p, uint32_t n) {
 }
 static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
     int dx = ex - sx, dy = ey - sy;
-    if (abs(dx) > 50 && abs(dx) > abs(dy) * 2) {
+    if (id != ID_SCALE && abs(dx) > 50 && abs(dx) > abs(dy) * 2) {
         int p = D.page;
         do
             p += dx < 0 ? 1 : -1;
@@ -329,7 +330,7 @@ static void release(int id, int sx, int sy, int ex, int ey, uint32_t now) {
         request_bank(session_bank);
         return;
     }
-    if (id < 0 || hit(ex, ey) != id)
+    if (id < 0 || (id != ID_SCALE && hit(ex, ey) != id))
         return; /* finger slid off: no action */
     if (id >= ID_DOT && id < ID_DOT + PAGE_COUNT)
         go(id - ID_DOT, now);
@@ -361,8 +362,14 @@ static void touch_event(int down, int x, int y, uint32_t now) {
                 D.pressed = -1; /* decided on release: a swipe changes the clock face, a tap wakes */
             } else {
                 D.pressed = hit(x, y);
+                if (D.pressed == ID_SCALE)
+                    D.f_minutes = b_fscale_minutes(x);
             }
             dirty = 1;
+        } else if (D.pressed == ID_SCALE) { /* the pointer follows the finger, also off the scale */
+            int m = b_fscale_minutes(x);
+            if (m != D.f_minutes)
+                D.f_minutes = m, dirty = 1;
         } else if (D.pressed >= 0 && hit(x, y) != D.pressed && D.pressed != 21) {
             D.pressed = -1;
             dirty = 1;
