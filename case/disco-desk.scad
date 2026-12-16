@@ -1,7 +1,6 @@
 // STM32F746G-DISCO MB1191B, millimetres. Positive Y points toward CN14.
 part = "plate"; // [plate, shell, carrier, assembled]
-profile = "balanced"; // [low, balanced, symmetric]
-tilt = profile == "low" ? 35 : profile == "balanced" ? 40 : 46;
+tilt = 40;
 mount_pitch = [122,72];
 window_size = [99,57.8];
 window_y = -2;
@@ -12,21 +11,21 @@ width = 136.8;
 port_face = 41.45;
 usb_z = -3.55;
 clip_shift = (144-width)/2;
-rear_draft = profile == "symmetric" ? 1/tan(tilt) : 0.51;
-origin_height = profile == "low" ? 39 : 40;
-// Use the V3 socket axis as the reference for the rear surface.
+rear_draft = 0.51;
+origin_height = 40;
+// The socket axis of the earlier 35° wedge is the reference for the rear surface.
 usb_wall_y = (74.5-0.51*43+usb_z*(sin(35)-0.51*cos(35)))
     / (cos(35)+0.51*sin(35));
 rear_y = world_y(usb_wall_y,usb_z)
     + rear_draft*(origin_height+usb_wall_y*sin(tilt)+usb_z*cos(tilt))
-    + (profile == "balanced" ? 3 : 0);
+    + 3;
 face = 10.1;
 glass_clearance_plane = 8.15;
 split_z = 3.4;
 wall = 2.5;
-carrier_inset = 2.45;
+carrier_inset = 2.25;
 socket_reinforcement = 2.2;
-rear_vent_shift = max(0,rear_y-74.5);
+face_flattening = 0.60;
 radius = 4;
 clip_y = [-9,15];
 
@@ -69,8 +68,19 @@ module openings() {
             translate([0,window_y,v[0]])
                 rounded_slice(window_size[0]+v[1],window_size[1]+v[1],1+v[1]/2);
     board_frame() {
-        // Internal lead-in clears CN14 as the shell descends vertically.
-        translate([usb_x-5.12,37,-9.6]) cube([10.24,4.02,7.13]);
+        // Preserve the PCB edge and its vertical approach to the recess.
+        hull() {
+            translate([usb_x-9.4,34,-2.9]) cube([18.8,6.85,3.55]);
+            translate([usb_x-9.4,34,-3.15]) cube([18.8,6.05,3.55]);
+        }
+        // Open the lower part of the lead-in into the recess with a printable roof.
+        translate([usb_x,port_face+0.35,0]) rotate([90,0,0])
+            linear_extrude(5.5) polygon([
+                [-5.12,-6.8],[-5.12,-2.47],[5.12,-2.47],[5.12,-6.8],
+                [2.4,-9.6],[-2.4,-9.6]
+            ]);
+        // Keep the full connector clearance of the earlier wedge on the interior approach.
+        translate([usb_x-5.22,36.3,-9.72]) cube([10.44,4.05,7.29]);
         // Only the metal nose passes through this aperture.
         translate([usb_x,75,usb_z]) rotate([90,0,0])
             rounded_slice(9.8,5.8,0.75,43);
@@ -83,7 +93,7 @@ module openings() {
 module shell() {
     difference() {
         intersection() {
-            wedge(0,radius,-1.45,face+0.14);
+            wedge(0,radius,-1.45,face+face_flattening);
             translate([-100,-100,0.22]) cube([200,200,130]);
             board_frame() translate([-115,-140,face-150]) cube([230,280,150]);
         }
@@ -104,8 +114,6 @@ module shell() {
             translate([0,0,1.15]) linear_extrude(0.10)
                 offset(delta=-1.65) footprint();
         }
-        for (x=[-36,-24,24,36],s=[-1,1])
-            translate([x-1.6,s>0 ? 49+rear_vent_shift : -79,-0.1]) cube([3.2,32,1.1]);
         for (s=[-1,1],y=clip_y) scale([s,1,1])
             translate([65.35,y-4.4,-0.1]) cube([1.3,8.8,4.35]);
         openings();
@@ -119,7 +127,7 @@ module shell() {
 
 // Use the very same exterior section for the skirt and its recessed floor.
 module footprint() {
-    projection(cut=true) translate([0,0,-0.22]) wedge(0,radius,-1.45,face+0.14);
+    projection(cut=true) translate([0,0,-0.22]) wedge(0,radius,-1.45,face+face_flattening);
 }
 module carrier_plate() {
     union() {
@@ -180,11 +188,6 @@ module carrier_body() {
     union() {
         difference() {
             carrier_plate();
-            // Narrow underside air channels reach the open perimeter on a flat desk.
-            for (x=[-36,-24,24,36],s=[-1,1]) {
-                translate([x-1.6,s>0 ? 49+rear_vent_shift : -79,-0.1]) cube([3.2,32,1.1]);
-                translate([x-1.6,s>0 ? 49+rear_vent_shift : -55,-0.1]) cube([3.2,6,3.8]);
-            }
             // Straight shim access between each latch and side wall, from below.
             for (s=[-1,1],y=clip_y)
                 scale([s,1,1]) translate([65.55,y-4.4,-0.1]) cube([1.15,8.8,3.7]);
