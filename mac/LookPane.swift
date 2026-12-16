@@ -65,7 +65,7 @@ struct DayNightCard: View {
                 Image(systemName: model.night ? "moon" : "sun.max").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.dim).frame(width: 18)
                 Text(model.night ? "Jetzt Nacht" : "Jetzt Tag").font(Ink.font(13.5, 600))
                 Spacer()
-                Text(model.night ? "Braun Nacht" : "Braun Tag")
+                Text(model.night ? "Nachtfarben" : "Tagfarben")
                     .font(Ink.font(12.5, 480)).foregroundStyle(Ink.dim)
             }
         }
