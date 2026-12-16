@@ -4,11 +4,16 @@ Ein Touch-Display für den Schreibtisch, das neben dem Mac steht. Ein Tipp auf d
 
 ![Disco Desk neben einem MacBook auf dem Schreibtisch](case/desk-mockup.jpg)
 
-<sub>Visualisierung, KI-generiert nach dem Gehäusemodell und dem echten Display-Inhalt.</sub>
-
-![Startseite des Decks](firmware/assets/deck-preview.png)
-
 Das Deck ist ein Entwicklungsboard von ST, das STM32F746G-DISCO, in einem gedruckten Keil. Es hängt per USB am Mac; die Oberfläche zeichnet die Firmware auf dem Board, den Rest erledigen ein Hostdienst und eine Mac-App.
+
+## So sieht es aus
+
+<table>
+<tr><td width="50%"><img src="firmware/assets/screens/start.png" alt="Start: Kacheln für Apps, Sitzungen und Kurzbefehle; orange heißt „wartet auf dich“"><br><sub>Start: Kacheln für Apps, Sitzungen und Kurzbefehle; orange heißt „wartet auf dich“</sub></td><td width="50%"><img src="firmware/assets/screens/sessions.png" alt="Sitzungen: alle laufenden Claude-Code- und Codex-Sitzungen"><br><sub>Sitzungen: alle laufenden Claude-Code- und Codex-Sitzungen</sub></td></tr>
+<tr><td width="50%"><img src="firmware/assets/screens/focus.png" alt="Fokus-Timer: Dauer wählen, starten, anhalten"><br><sub>Fokus-Timer: Dauer wählen, starten, anhalten</sub></td><td width="50%"><img src="firmware/assets/screens/break.png" alt="Pause: ein Vorschlag und die Sitzungen, die in der Zwischenzeit gewartet haben"><br><sub>Pause: ein Vorschlag und die Sitzungen, die in der Zwischenzeit gewartet haben</sub></td></tr>
+<tr><td width="50%"><img src="firmware/assets/screens/music.png" alt="Musik: Spotify steuern"><br><sub>Musik: Spotify steuern</sub></td><td width="50%"><img src="firmware/assets/screens/clock.png" alt="Uhr, wenn das Deck nichts zu tun hat"><br><sub>Uhr, wenn das Deck nichts zu tun hat</sub></td></tr>
+<tr><td width="50%"><img src="firmware/assets/screens/clock-words.png" alt="Uhr als Wortuhr"><br><sub>Uhr als Wortuhr</sub></td><td width="50%"><img src="firmware/assets/screens/start-day.png" alt="Tagfarben"><br><sub>Tagfarben</sub></td></tr>
+</table>
 
 ## Was du brauchst
 
