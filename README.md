@@ -2,6 +2,10 @@
 
 Ein Touch-Display für den Schreibtisch, das neben dem Mac steht. Ein Tipp auf das Deck holt die App oder die Claude-Code- bzw. Codex-Sitzung nach vorn, an der du weiterarbeiten willst. Dazu kommen ein Fokus-Timer, eine Musikseite für Spotify und eine Uhr.
 
+![Disco Desk neben einem MacBook auf dem Schreibtisch](case/desk-mockup.jpg)
+
+<sub>Visualisierung, KI-generiert nach dem Gehäusemodell und dem echten Display-Inhalt.</sub>
+
 ![Startseite des Decks](firmware/assets/deck-preview.png)
 
 Das Deck ist ein Entwicklungsboard von ST, das STM32F746G-DISCO, in einem gedruckten Keil. Es hängt per USB am Mac; die Oberfläche zeichnet die Firmware auf dem Board, den Rest erledigen ein Hostdienst und eine Mac-App.
