@@ -113,7 +113,7 @@ static void base(void) {
     strcpy(D.clock, "09:41");
     strcpy(D.date, "Donnerstag, 10. Dezember");
     tile(0, "Release-Notizen schreiben", "website", "WAIT", 2, 0, "claude");
-    tile(1, "Pro\u00adduk\u00adtent\u00adschei\u00addun\u00adgen offen", "website", "WAIT", 1, 0, "codex");
+    tile(1, "Produk\u00adtent\u00adschei\u00addungen offen", "website", "WAIT", 1, 0, "codex");
     tile(2, "Bambu Studio", "disco-desk-petg", "WORK", 255, 0, "bambu");
     tile(3, "Fokus-Playlist", "Kurzbefehl", "IDLE", 255, 0, "shortcuts");
 }

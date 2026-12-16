@@ -139,7 +139,18 @@ def short_title(text, limit=48):
 
 @lru_cache(maxsize=1)
 def _hyphenator():
-    return pyphen.Pyphen(lang="de_DE", left=3, right=3) if pyphen else None
+    # a new line never starts with a short tail like "-gen" or "-tung"
+    return pyphen.Pyphen(lang="de_DE", left=4, right=5) if pyphen else None
+
+
+def break_points(word):
+    """Hyphenation points of a word, without the ones that leave fragments like "a-r"."""
+    points, last = [], 0
+    for p in _hyphenator().positions(word):
+        if p - last >= 3:
+            points.append(p)
+            last = p
+    return points
 
 
 def hyphenate_word(word, room):
@@ -147,7 +158,7 @@ def hyphenate_word(word, room):
     h = _hyphenator()
     if not h or room < len(SHY.encode()):
         return word
-    points = sorted(h.positions(word), key=lambda p: abs(p - len(word) / 2))
+    points = sorted(break_points(word), key=lambda p: abs(p - len(word) / 2))
     points = sorted(points[: room // len(SHY.encode())])
     out, last = [], 0
     for p in points:
