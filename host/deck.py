@@ -62,8 +62,8 @@ PRIORITY = {"WAIT": 3, "WORK": 2, "DONE": 1, "IDLE": 0, "ENDED": -1}
 DEFAULT_TILES = [
     {"kind": "recent", "source": "claude"},
     {"kind": "recent", "source": "codex"},
-    {"kind": "app", "bundle": BAMBU_APP, "label": "Bambu Studio"},
-    {"kind": "app", "bundle": MUSE_APP, "label": "Muse"},
+    {"kind": "app", "bundle": "com.apple.finder", "label": "Finder"},
+    {"kind": "app", "bundle": "com.apple.Notes", "label": "Notizen"},
 ]
 TITLE_BYTES = 43  # board title buffer is 44 bytes including the terminator
 SHY = "\u00ad"  # soft hyphen: the board shows "-" only where a line breaks

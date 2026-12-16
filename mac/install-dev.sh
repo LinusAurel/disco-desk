@@ -2,11 +2,21 @@
 # Builds the app, signs it with the local identity, registers its two services and restarts them.
 set -eu
 cd "$(dirname "$0")"
-keys="$HOME/hq/local/disco-desk/signing"
 app="$HOME/Applications/Disco Desk.app"
-security unlock-keychain -p "$(cat "$keys/keychain-password")" "$keys/disco-desk.keychain-db"
+identity="Disco Desk Local"
+# A stable signing identity lets macOS keep the permissions across rebuilds. It may sit in its own
+# keychain (disco-desk.keychain-db plus keychain-password in $keys) or in the login keychain.
+keys="${DISCO_SIGNING_DIR:-$HOME/Library/Application Support/DiscoDesk/signing}"
 DISCO_SIGNED=1 ./build.sh "$app"
-codesign --force --keychain "$keys/disco-desk.keychain-db" --sign "Disco Desk Local" --identifier de.disco-desk.studio "$app"
+if [ -f "$keys/disco-desk.keychain-db" ]; then
+    security unlock-keychain -p "$(cat "$keys/keychain-password")" "$keys/disco-desk.keychain-db"
+    codesign --force --keychain "$keys/disco-desk.keychain-db" --sign "$identity" --identifier de.disco-desk.studio "$app"
+elif security find-identity -v -p codesigning | grep -q "\"$identity\""; then
+    codesign --force --sign "$identity" --identifier de.disco-desk.studio "$app"
+else
+    echo "no \"$identity\" identity; signing ad hoc, macOS will ask for the permissions again after each rebuild" >&2
+    codesign --force --sign - --identifier de.disco-desk.studio "$app"
+fi
 
 # Earlier installs put the services in ~/Library/LaunchAgents; macOS listed those as separate items.
 for label in de.disco-desk.agent de.disco-desk.host; do

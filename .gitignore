@@ -5,6 +5,3 @@ __pycache__/
 .pio/
 .build/
 .venv/
-/result.json
-# Private raw memory dump, retained locally for hardware recovery.
-/firmware/recovery/original-internal-flash.bin
