@@ -256,9 +256,9 @@ enum Terminal {
         } else {
             let list = NSAppleEventDescriptor.list()
             for (i, arg) in args.enumerated() { list.insert(NSAppleEventDescriptor(string: arg), at: i + 1) }
-            let event = NSAppleEventDescriptor(eventClass: fourCC("ascr"), eventID: fourCC("psbr"),
+            // The run handler answers the open-application event; a subroutine call named "run" fails with -1708.
+            let event = NSAppleEventDescriptor(eventClass: fourCC("aevt"), eventID: fourCC("oapp"),
                                                targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
-            event.setParam(NSAppleEventDescriptor(string: "run"), forKeyword: fourCC("snam"))
             event.setParam(list, forKeyword: keyDirectObject)
             result = script.executeAppleEvent(event, error: &error)
         }
