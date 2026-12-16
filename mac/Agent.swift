@@ -373,10 +373,15 @@ final class Activator {
                 method = "ax"
                 (ok, _) = waitFront(bundle, timeout: 1.2)
             }
-            if !ok && Windows.anywhere(pid) == 0 {
-                // Truly windowless: only now may the app open its main window again.
-                method = "reopen"
-                _ = Terminal.run(Terminal.reopenScript, [bundle])
+            if !ok {
+                // Windowless, or its window sits where activation does not reach (another Space, a
+                // Stage Manager set): the reopen event lets the app show or open its main window.
+                method = Windows.anywhere(pid) == 0 ? "reopen" : "reopen with windows"
+                // Opening a running app through Launch Services sends it the reopen event, as a click
+                // in the Dock does; unlike AppleScript this needs no Automation permission for the app.
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                NSWorkspace.shared.openApplication(at: url, configuration: config)
                 (ok, _) = waitFront(bundle, timeout: 2.5)
             }
             lastMethod = method
