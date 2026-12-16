@@ -394,7 +394,9 @@ static void b_scale(int y0, int total) {
         int big = s % major == 0, x16 = b_scale_x16(s, total);
         if (s == total)
             break;
-        if (big)
+        if (!s)
+            ; /* the progress bar starts here; a tick would close it into a bracket with the needle */
+        else if (big)
             b_vbar(x16, y0 + 8, 12, 21, bp->ink);
         else
             b_vbar(x16, y0 + 14, 6, 13, bp->grey);
@@ -419,7 +421,7 @@ static void b_needle(int y0, int done, int total, unsigned c, int bar) {
     if (x16 < 16 * 16 + 20)
         x16 = 16 * 16 + 20;
     if (bar && (x16 >> 4) - 16 > 3)
-        box(16, y0 + 18, (x16 >> 4) - 16, 3, c);
+        box(16, y0 + 18, (x16 >> 4) - 16, 2, c);
     b_vbar(x16, y0 + 2, 24, 40, c);
 }
 /* The focus scale: 0 to 90 min, the same on the choice and while a block runs. Minor ticks every
