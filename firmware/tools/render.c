@@ -114,7 +114,7 @@ static void base(void) {
     strcpy(D.date, "Donnerstag, 10. Dezember");
     tile(0, "Release-Notizen schreiben", "website", "WAIT", 2, 0, "claude");
     tile(1, "Pro\u00adduk\u00adtent\u00adschei\u00addun\u00adgen offen", "website", "WAIT", 1, 0, "codex");
-    tile(2, "Bambu Studio", "keil-v3-petg", "WORK", 255, 0, "bambu");
+    tile(2, "Bambu Studio", "disco-desk-petg", "WORK", 255, 0, "bambu");
     tile(3, "Fokus-Playlist", "Kurzbefehl", "IDLE", 255, 0, "shortcuts");
 }
 static void save(const char *dir, const char *name) {
@@ -148,8 +148,8 @@ static void braun(const char *dir, int night) {
     D.fb[3] = (Feedback){4, D.ms - 300, FB_ERR, "Mac gesperrt", "erst entsperren"};
     SAVE("02-feedback");
     base();
-    tile(0, "Disco Desk v3", "disco-desk", "ENDED", 2, 0, "claude");
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
+    tile(0, "Disco Desk", "disco-desk", "ENDED", 2, 0, "claude");
+    tile(1, "Bambu Studio", "disco-desk-petg", "APP", 255, 0, "bambu");
     tile(2, "Notizen", "App", "OFF", 255, 0, "notes");
     tile(3, "", "", "EMPTY", 255, 0, "");
     D.pressed = 3;
@@ -164,7 +164,7 @@ static void braun(const char *dir, int night) {
     D.page = PAGE_SESSIONS;
     D.bank = 1;
     D.session_pages = 6;
-    tile(0, "Disco Desk v3", "disco-desk", "WORK", 2, 0, "claude");
+    tile(0, "Disco Desk", "disco-desk", "WORK", 2, 0, "claude");
     tile(1, "Tests reparieren", "website", "IDLE", 5, 0, "claude");
     tile(2, "Disco Desk Druckbild geprüft", "disco-desk", "DONE", 1, 0, "claude");
     tile(3, "Rechnungen prüfen", "website", "WAIT", 5, 0, "codex");
@@ -196,7 +196,7 @@ static void braun(const char *dir, int night) {
     D.f_total = 5400;
     D.f_left = 3100;
     tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, "claude");
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
+    tile(1, "Bambu Studio", "disco-desk-petg", "APP", 255, 0, "bambu");
     SAVE("11-focus-running-90");
     base();
     D.page = PAGE_FOCUS;
@@ -209,7 +209,7 @@ static void braun(const char *dir, int night) {
     tile(1, "Rechnungen prüfen", "website", "WAIT", 5, 0, "codex");
     SAVE("12-break");
     tile(0, "disco-desk", "Produktarbeit", "IDLE", 0, 0, "claude");
-    tile(1, "Bambu Studio", "keil-v3-petg", "APP", 255, 0, "bambu");
+    tile(1, "Bambu Studio", "disco-desk-petg", "APP", 255, 0, "bambu");
     D.f_blocks = 2;
     D.pressed = ID_NEXT;
     SAVE("13-break-quiet");
@@ -244,7 +244,7 @@ static void braun(const char *dir, int night) {
     SAVE("22-music-paused");
     base();
     music(M_PLAY, 0);
-    snprintf(D.m_title, sizeof D.m_title, "VOGUE (feat. Tame Impala & FKA Twigs) Extended Club Version");
+    snprintf(D.m_title, sizeof D.m_title, "Nachtfahrt durch die Stadt (feat. Kassel Kollektiv) Extended Club Version");
     D.m_dur = 612000;
     SAVE("23-music-no-cover-long");
     base();
