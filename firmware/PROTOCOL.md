@@ -6,7 +6,7 @@ Deck and host talk in text lines over the ST-LINK serial port (115200 baud), fie
 
 | Line | Meaning |
 |---|---|
-| `S\|HH:MM\|date\|session_pages\|SS` | clock, date text (`Do, 10. Dezember`), number of session pages, seconds; the deck turns the minute itself if a line is late |
+| `S\|HH:MM\|date\|session_pages\|SS\|YYYY-MM-DD` | clock, date text (`Do, 10. Dezember`), number of session pages, seconds, local date; the deck turns the minute itself if a line is late and sets its RTC from the line when it is off by 2 s or more |
 | `C\|minutes\|saver\|motion\|revision` | focus default, seconds until the clock, reduce motion, config revision |
 | `T\|bank\|i\|token\|state\|hue\|icon\|title\|meta` | one tile; bank 0 is the start page, 1+ are session pages; `icon` is the key of its app icon (8 hex digits) or `-` |
 | `I\|key\|n\|base64` | chunk `n` (0–37) of an app icon: 26 × 26 premultiplied RGBA from the top row, 72 bytes per chunk, the last one 40; sent once per key after `HELLO`, before the first `T` that uses it |

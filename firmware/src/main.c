@@ -230,6 +230,130 @@ static void go(int page, uint32_t now) {
         request_bank(0); /* the focus page counts and offers what waits on the start page */
     dirty = 1;
 }
+/* ---- RTC: the board keeps time and date itself while it has power ------ */
+/* The 32.768 kHz crystal (LSE) drives the RTC. It runs through resets, not through a power loss: on
+   this board VBAT hangs on the 3.3 V rail. S lines from the host set it; without the host it turns
+   the clock and the date, so a deck that boots without the Mac still shows the time. */
+#define RTC_MAGIC 0x44534b31u /* in backup register 0: the calendar was set */
+static int rtc_ok, rtc_valid, rtc_last_sec = -1;
+typedef struct {
+    int y, mo, d, wd, h, mi, s; /* wd 1 Monday .. 7 Sunday */
+} Stamp;
+static uint32_t bcd(int v) { return (uint32_t)((v / 10) << 4 | v % 10); }
+static int unbcd(uint32_t v) { return (int)((v >> 4 & 0xf) * 10 + (v & 0xf)); }
+static void rtc_init(void) {
+    RCC->APB1ENR |= RCC_APB1ENR_PWREN;
+    (void)RCC->APB1ENR;
+    PWR->CR1 |= PWR_CR1_DBP;
+    while (!(PWR->CR1 & PWR_CR1_DBP)) {
+    }
+    uint32_t bd = RCC->BDCR;
+    if ((bd & RCC_BDCR_RTCEN) && (bd & RCC_BDCR_RTCSEL) == RCC_BDCR_RTCSEL_0 && (bd & RCC_BDCR_LSERDY)) {
+        rtc_ok = 1; /* running since before this reset */
+        rtc_valid = RTC->BKP0R == RTC_MAGIC && (RTC->ISR & RTC_ISR_INITS);
+        return;
+    }
+    if (bd & RCC_BDCR_RTCSEL) { /* only a backup domain reset changes the clock source */
+        RCC->BDCR |= RCC_BDCR_BDRST;
+        RCC->BDCR &= ~RCC_BDCR_BDRST;
+    }
+    RCC->BDCR |= RCC_BDCR_LSEON;
+    uint32_t t0 = HAL_GetTick();
+    while (!(RCC->BDCR & RCC_BDCR_LSERDY))
+        if (HAL_GetTick() - t0 > 3000)
+            return; /* no crystal: the deck counts on from the host's lines as before */
+    RCC->BDCR = (RCC->BDCR & ~RCC_BDCR_RTCSEL) | RCC_BDCR_RTCSEL_0 | RCC_BDCR_RTCEN;
+    rtc_ok = 1;
+}
+static int weekday(int y, int m, int d) { /* 1 Monday .. 7 Sunday */
+    static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (m < 3)
+        y--;
+    int w = (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+    return w ? w : 7;
+}
+static void rtc_read(Stamp *t) {
+    uint32_t tr = RTC->TR, dr = RTC->DR; /* reading TR holds DR until it is read */
+    t->h = unbcd(tr >> 16 & 0x3f);
+    t->mi = unbcd(tr >> 8 & 0x7f);
+    t->s = unbcd(tr & 0x7f);
+    t->y = 2000 + unbcd(dr >> 16 & 0xff);
+    t->wd = (int)(dr >> 13 & 7);
+    t->mo = unbcd(dr >> 8 & 0x1f);
+    t->d = unbcd(dr & 0x3f);
+}
+static void rtc_set(const Stamp *t) {
+    RTC->WPR = 0xca;
+    RTC->WPR = 0x53;
+    RTC->ISR |= RTC_ISR_INIT;
+    uint32_t t0 = HAL_GetTick();
+    while (!(RTC->ISR & RTC_ISR_INITF))
+        if (HAL_GetTick() - t0 > 100) {
+            RTC->WPR = 0xff;
+            return;
+        }
+    RTC->PRER = 255; /* 32768 / 128 / 256 = 1 Hz, synchronous divider first */
+    RTC->PRER = 127u << 16 | 255;
+    RTC->CR &= ~RTC_CR_FMT;
+    RTC->TR = bcd(t->h) << 16 | bcd(t->mi) << 8 | bcd(t->s);
+    RTC->DR = bcd(t->y % 100) << 16 | (uint32_t)weekday(t->y, t->mo, t->d) << 13 | bcd(t->mo) << 8 | bcd(t->d);
+    RTC->ISR &= ~RTC_ISR_INIT;
+    RTC->WPR = 0xff;
+    RTC->BKP0R = RTC_MAGIC;
+    rtc_valid = 1;
+    rtc_last_sec = -1;
+}
+/* S|...|YYYY-MM-DD: set the RTC when it is unset or off by two seconds or more. */
+static void rtc_follow(const char *day, const char *clock, int ss) {
+    if (!rtc_ok || !day || strlen(day) != 10 || day[4] != '-' || day[7] != '-')
+        return;
+    Stamp h = {atoi(day), atoi(day + 5), atoi(day + 8), 0, (clock[0] - '0') * 10 + clock[1] - '0',
+               (clock[3] - '0') * 10 + clock[4] - '0', ss < 0 ? 0 : ss > 59 ? 59 : ss};
+    if (h.y < 2000 || h.y > 2099 || h.mo < 1 || h.mo > 12 || h.d < 1 || h.d > 31)
+        return;
+    if (rtc_valid) {
+        Stamp r;
+        rtc_read(&r);
+        int diff = (h.h * 3600 + h.mi * 60 + h.s) - (r.h * 3600 + r.mi * 60 + r.s);
+        if (r.y == h.y && r.mo == h.mo && r.d == h.d && diff > -2 && diff < 2)
+            return;
+    }
+    rtc_set(&h);
+}
+/* Without the host the RTC turns clock and date; the second hand follows its second. */
+static void rtc_tick(uint32_t now) {
+    if (!rtc_valid)
+        return;
+    Stamp t;
+    rtc_read(&t);
+    if (t.s == rtc_last_sec)
+        return;
+    int first = rtc_last_sec < 0;
+    rtc_last_sec = t.s;
+    if (D.online || t.mo < 1 || t.mo > 12 || t.wd < 1)
+        return; /* the host's lines lead while it is there */
+    static const char *const wd[] = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+    static const char *const months[] = {"Januar", "Februar", "März",     "April",   "Mai",      "Juni",
+                                         "Juli",   "August",  "September", "Oktober", "November", "Dezember"};
+    char clock[6], date[32];
+    snprintf(clock, sizeof clock, "%02d:%02d", t.h % 24, t.mi % 60);
+    snprintf(date, sizeof date, "%s, %d. %s", wd[t.wd - 1], t.d, months[t.mo - 1]);
+    if (strcmp(clock, D.clock)) {
+        memcpy(D.clock, clock, 6);
+        dirty = 1;
+    }
+    if (strcmp(date, D.date)) {
+        if (D.date[0])
+            D.f_today = 0; /* a new day */
+        copy(D.date, sizeof D.date, date);
+        dirty = 1;
+    }
+    /* a changed second marks its start to within a tick; the first reading only to within a second */
+    uint32_t at = now - (uint32_t)t.s * 1000;
+    if (first || (int32_t)(at - b_minute_at) > 400 || (int32_t)(b_minute_at - at) > 400)
+        b_minute_at = at;
+}
+
 static void toast(const char *s, uint32_t now) {
     copy(D.toast, sizeof D.toast, s);
     D.toast_until = now + 5000;
@@ -517,7 +641,7 @@ static void process(char *line) {
     char *save = line, *type = field(&save);
     if (!type)
         return;
-    if (!strcmp(type, "S")) { /* S|HH:MM|date|session_pages|SS */
+    if (!strcmp(type, "S")) { /* S|HH:MM|date|session_pages|SS|YYYY-MM-DD */
         char *clock = field(&save), *date = field(&save), *pages = field(&save), *secs = field(&save);
         if (!clock || strlen(clock) != 5 || clock[0] < '0' || clock[0] > '2' || clock[1] < '0' || clock[1] > '9' ||
             clock[2] != ':' || clock[3] < '0' || clock[3] > '5' || clock[4] < '0' || clock[4] > '9' || !date || !pages)
@@ -548,6 +672,7 @@ static void process(char *line) {
             /* the host may have missed our page while away */
             request_bank(D.bank);
         }
+        rtc_follow(field(&save), clock, secs ? atoi(secs) : 0);
         focus_end_text();
         return;
     }
@@ -845,6 +970,7 @@ static void tick(uint32_t now) {
             D.pressed = -1;
         }
     }
+    rtc_tick(now);
     clock_tick(now);
     /* the clock takes over after a while, except from a finished block or from music that plays */
     if (D.page != PAGE_AMBIENT && saver_seconds && now - last_input >= (uint32_t)saver_seconds * 1000 &&
@@ -871,7 +997,7 @@ static void tick(uint32_t now) {
 /* Turn the minute on the deck's own count when the host's next line is late. */
 static void clock_tick(uint32_t now) {
     char *c = D.clock;
-    if (c[2] != ':' || now - b_minute_at < 60000)
+    if ((rtc_valid && !D.online) || c[2] != ':' || now - b_minute_at < 60000)
         return;
     b_minute_at += 60000;
     int m = ((c[0] - '0') * 10 + c[1] - '0') * 60 + (c[3] - '0') * 10 + c[4] - '0' + 1;
@@ -947,6 +1073,9 @@ int main(void) {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    present(HAL_GetTick());
+    rtc_init(); /* returns at once after a reset; the first power-up waits for the crystal */
+    rtc_tick(HAL_GetTick());
     present(HAL_GetTick());
     send_line("HELLO DISCO-3\n");
     char line[120];
