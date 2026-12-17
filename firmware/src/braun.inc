@@ -773,7 +773,8 @@ static void b_clock_words(void) {
         }
     }
     b_clock_focus(0);
-    b_offline_mark();
+    if (!D.online) /* the grid fills the width: the lamp alone, left of ES */
+        b_lamp(20, 17, bp->off);
 }
 static void b_clock_page(void) {
     if (D.face == 2)

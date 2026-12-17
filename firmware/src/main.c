@@ -80,6 +80,8 @@ static void send_line(const char *s) {
 static uint32_t *surface;
 static unsigned front, frames;
 static int deck_locked;
+/* only the clock: while the Mac is locked or not connected */
+#define CLOCK_ONLY (deck_locked || !D.online)
 static int dirty = 1, saver_seconds = 120, preferred_minutes = 25, before_ambient;
 static void clock_tick(uint32_t now);
 static uint32_t deadline, last_input, last_frame, press_time;
@@ -188,7 +190,7 @@ static void focus_tick(uint32_t now) {
         } else {
             focus_start(now, 1);
         }
-        if (!deck_locked) { /* a locked deck keeps showing only the clock */
+        if (!CLOCK_ONLY) { /* a locked or disconnected deck keeps showing only the clock */
             if (D.page == PAGE_AMBIENT)
                 D.trans = 2, D.trans_start = now;
             go(PAGE_FOCUS, now);
@@ -213,7 +215,7 @@ static void request_bank(int bank) {
     send_line(msg);
 }
 static void go(int page, uint32_t now) {
-    if (page == D.page || (deck_locked && page != PAGE_AMBIENT))
+    if (page == D.page || (CLOCK_ONLY && page != PAGE_AMBIENT))
         return;
     if (page == PAGE_AMBIENT) {
         before_ambient = D.page;
@@ -510,6 +512,8 @@ static void touch_event(int down, int x, int y, uint32_t now) {
             /* locked: the clock stays, nothing behind it can be reached from the deck */
         } else if (abs(t_ex - t_sx) > 50 && abs(t_ex - t_sx) > abs(t_ey - t_sy) * 2) {
             set_face(D.face + (t_ex < t_sx ? 1 : -1));
+        } else if (!D.online) {
+            /* disconnected: tiles and sessions need the Mac, so the clock stays */
         } else {
             D.page = before_ambient == PAGE_AMBIENT ? PAGE_START : before_ambient;
             D.trans = 2;
@@ -876,7 +880,7 @@ static void process(char *line) {
     }
     if (!strcmp(type, "G")) { /* G|page */
         char *v = field(&save);
-        if (v && *v >= '0' && *v < '0' + PAGE_COUNT && !deck_locked) {
+        if (v && *v >= '0' && *v < '0' + PAGE_COUNT && !CLOCK_ONLY) {
             go(*v - '0', now);
             last_input = now;
         }
@@ -945,6 +949,7 @@ static void tick(uint32_t now) {
         for (int i = 0; i < 4; i++)
             if (D.fb[i].phase == FB_PENDING)
                 D.fb[i] = (Feedback){D.fb[i].token, now, FB_OFFLINE, "Mac getrennt", ""};
+        go(PAGE_AMBIENT, now);
         dirty = 1;
     }
     for (int i = 0; i < 4; i++)
@@ -1012,6 +1017,8 @@ static void deck_init(void) {
     D.f_minutes = preferred_minutes;
     D.session_pages = 1;
     strcpy(D.clock, "--:--");
+    D.page = PAGE_AMBIENT; /* until the Mac is there, only the clock */
+    before_ambient = PAGE_START;
     for (int i = 0; i < 4; i++) {
         strcpy(D.tiles[i].state, "IDLE");
         strcpy(D.tiles[i].title, "…");
