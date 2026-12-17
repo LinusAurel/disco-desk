@@ -1060,7 +1060,7 @@ class Deck:
     def push_status(self):
         now = dt.datetime.now()
         date = f"{WEEKDAYS[now.weekday()]}, {now.day}. {MONTHS[now.month - 1]}"
-        self.send(f"S|{now:%H:%M}|{date}|{self.model.pages()}|{now:%S}")
+        self.send(f"S|{now:%H:%M}|{date}|{self.model.pages()}|{now:%S}|{now:%Y-%m-%d}")
 
     def push_config(self):
         c = self.config

@@ -57,7 +57,7 @@ Das Deck ist ein Entwicklungsboard von ST, das STM32F746G-DISCO, in einem gedruc
 
 6. **Optional „Nicht stören“ einrichten**, siehe [unten](#nicht-stören-im-block).
 
-Danach zeigt das Deck nach wenigen Sekunden die Startseite. Sitzungen erkennt der Hostdienst aus `~/.claude/sessions` (Claude Code) und `~/.codex` (Codex); Terminal-Sitzungen holt der Helfer in Terminal.app nach vorn.
+Danach zeigt das Deck nach wenigen Sekunden die Uhr; ein Tipp öffnet die Startseite. Sitzungen erkennt der Hostdienst aus `~/.claude/sessions` (Claude Code) und `~/.codex` (Codex); Terminal-Sitzungen holt der Helfer in Terminal.app nach vorn.
 
 ## Am Deck
 
@@ -70,7 +70,7 @@ Danach zeigt das Deck nach wenigen Sekunden die Startseite. Sitzungen erkennt de
 - **Uhr** startet nach der eingestellten Zeit (Standard 2 min) oder per Wischen nach links von der letzten Seite. Spielt gerade Musik, bleibt die Musikseite stehen. Drei Zifferblätter: Bahnhofsuhr mit gelbem Sekundenzeiger, große Ziffern über einer Sekundenskala und eine Wortuhr auf die Minute genau („ES IST SECHZEHN NACH SECHS“); seitlich wischen wechselt das Zifferblatt, ein Tipp weckt das Deck. Während eines Fokusblocks steht die Restzeit unter der Uhr. „Bewegung reduzieren“ lässt den Sekundenzeiger springen statt gleiten und schaltet Überblendungen ab.
 - **Navigation**: seitlich wischen wechselt die Seite, die Punkte unten zeigen, wo man ist; ein Tipp auf den Punktstreifen springt direkt.
 
-Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s „getrennt“ und meldet Tipps sofort als „Mac getrennt“. Nach dem Wiederverbinden gleicht der Host Kacheln und Einstellungen automatisch ab.
+Ein zweiter Tipp auf eine Kachel, die noch wechselt, wird ignoriert. Ohne Verbindung zeigt das Deck nach 8 s nur noch die Uhr mit dem Hinweis „getrennt“; Kacheln, Sitzungen und Musik brauchen den Mac und sind bis zum Wiederverbinden nicht erreichbar, das Zifferblatt lässt sich weiter wechseln. Uhrzeit und Datum hält das Board selbst in seiner eingebauten Uhr (RTC), auch über einen Neustart hinweg, solange es Strom hat; nach einem Stromausfall kennt es die Zeit erst wieder, wenn der Mac verbunden ist. Nach dem Wiederverbinden gleicht der Host Kacheln, Einstellungen und Uhrzeit automatisch ab; das Deck bleibt auf der Uhr, bis du tippst.
 
 ## Auf dem Mac
 
